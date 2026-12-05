@@ -24,7 +24,7 @@ limitations under the License.
 
   <groupId>io.github.cwrapp</groupId>
   <artifactId>efs-parent</artifactId>
-  <version>0.7.4</version>
+  <version>0.8.0</version>
 
   <packaging>pom</packaging>
 
@@ -74,6 +74,7 @@ limitations under the License.
     <module>efs-timer</module>
     <module>efs-util</module>
     <module>efs-io</module>
+    <module>efs-net</module>
   </modules>
 
   <distributionManagement>
@@ -98,27 +99,30 @@ limitations under the License.
     <source-version>3.4.0</source-version>
 
     <ebus.version>7.6.2</ebus.version>
-    <guava.version>33.6.0-jre</guava.version>
+    <guava.version>33.7.2-jre</guava.version>
     <decimal4j.version>1.0.3</decimal4j.version>
     <openhft.version>2026.2</openhft.version>
     <typesafe.version>1.4.9</typesafe.version>
-    <jctools.version>4.0.6</jctools.version>
+    <jctools.version>4.0.7</jctools.version>
     <reflections.version>0.10.2</reflections.version>
     <jakarta.version>3.0.0</jakarta.version>
     <cqengine.version>3.6.0</cqengine.version>
+    <aeron.version>1.53.3</aeron.version>
+    <agrona.version>2.7.0</agrona.version>
 
-    <slf4j.version>2.0.18</slf4j.version>
-    <logback.version>1.5.36</logback.version>
+    <slf4j.version>2.0.20</slf4j.version>
+    <logback.version>1.6.5</logback.version>
 
-    <junit.version>6.1.0</junit.version>
+    <junit.version>6.1.3</junit.version>
     <assertj.version>3.27.7</assertj.version>
-    <mockito.version>5.23.0</mockito.version>
+    <mockito.version>5.24.0</mockito.version>
     <awaitility.version>4.3.0</awaitility.version>
     <jacoco.version>0.8.15</jacoco.version>
+    <surefire.version>3.6.0</surefire.version>
 
     <project.reporting.outputDirectory>./target/</project.reporting.outputDirectory>
 
-    <argLine>--add-opens java.base/java.time=ALL-UNNAMED --add-opens java.base/java.lang=ALL-UNNAMED --add-opens java.base/java.io=ALL-UNNAMED --add-opens java.base/java.util=ALL-UNNAMED -Dfile.encoding=UTF-8</argLine>
+    <surefireArgLine>--add-exports java.base/jdk.internal.misc=ALL-UNNAMED --add-opens java.base/java.lang=ALL-UNNAMED</surefireArgLine>
   </properties>
 
   <dependencyManagement>
@@ -239,6 +243,18 @@ limitations under the License.
       <!-- Miscellaneous dependencies -->
 
       <dependency>
+        <groupId>io.aeron</groupId>
+        <artifactId>aeron-all</artifactId>
+        <version>${aeron.version}</version>
+      </dependency>
+
+      <dependency>
+        <groupId>org.agrona</groupId>
+        <artifactId>agrona</artifactId>
+        <version>${agrona.version}</version>
+      </dependency>
+
+      <dependency>
         <groupId>org.jctools</groupId>
         <artifactId>jctools-core</artifactId>
         <version>${jctools.version}</version>
@@ -319,6 +335,7 @@ limitations under the License.
       <id>deployment</id>
       <build>
         <plugins>
+
           <plugin>
             <groupId>org.apache.maven.plugins</groupId>
             <artifactId>maven-source-plugin</artifactId>
@@ -332,6 +349,30 @@ limitations under the License.
                 </goals>
               </execution>
             </executions>
+          </plugin>
+
+          <!-- Deploy javadocs to Maven Central so javadocs.io
+               can find them.
+           -->
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-javadoc-plugin</artifactId>
+            <version>${javadoc-version}</version>
+
+            <configuration>
+              <doclint>none</doclint>
+              <failOnError>false</failOnError>
+            </configuration>
+
+            <executions>
+              <execution>
+                <id>attach-javadocs</id>
+                <goals>
+                  <goal>jar</goal>
+                </goals>
+              </execution>
+            </executions>
+
           </plugin>
 
           <plugin>
@@ -358,7 +399,7 @@ limitations under the License.
         <plugin>
           <groupId>org.sonatype.central</groupId>
           <artifactId>central-publishing-maven-plugin</artifactId>
-          <version>0.11.0</version>
+          <version>0.12.0</version>
           <extensions>true</extensions>
           <configuration>
             <publishingServerId>central</publishingServerId>
@@ -381,13 +422,13 @@ limitations under the License.
         <plugin>
           <groupId>org.apache.maven.plugins</groupId>
           <artifactId>maven-surefire-plugin</artifactId>
-          <version>3.5.6</version>
+          <version>${surefire.version}</version>
         </plugin>
 
         <plugin>
           <groupId>org.apache.maven.plugins</groupId>
           <artifactId>maven-surefire-report-plugin</artifactId>
-          <version>3.5.6</version>
+          <version>${surefire.version}</version>
         </plugin>
 
       </plugins>
@@ -401,6 +442,7 @@ limitations under the License.
         <configuration>
           <forkCount>1</forkCount>
           <!-- argLine in properties -->
+          <argLine>@{argLine} ${surefireArgLine}</argLine>
         </configuration>
       </plugin>
 
@@ -447,6 +489,7 @@ limitations under the License.
           <encoding>UTF-8</encoding>
           <windowtitle>efs ${project.version} API</windowtitle>
           <additionalJOptions>--allow-script-in-comments</additionalJOptions>
+
         </configuration>
 
         <executions>

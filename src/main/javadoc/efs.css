@@ -18,7 +18,7 @@
   display: grid;
   grid-template-columns: auto auto auto;
   align-items: center;
-  padding: 10px 50px 10px 50px;
+  padding: 0px 50px 50px 50px;
   background-color: #00b33c;
   border-top-style: solid;
   border-right-style: solid;
@@ -100,28 +100,28 @@ table.multikey-table tr:nth-child(even) {
   background-color: #F2F2F2;
 }
 
-table.role-table {
+table.codec-table {
   border-collapse: collapse;
   width: 25%;
 }
 
-table.role-table th {
+table.codec-table th {
   text-align: left;
   padding: 4px;
 }
 
-table.role-table td {
+table.codec-table td {
   text-align: left;
   padding: 4px;
 }
 
-table.role-table th {
+table.codec-table th {
   font-weight: bold;
   background-color: #4CAF50;
   color: white;
 }
 
-table.role-table tr:nth-child(even) {
+table.codec-table tr:nth-child(even) {
   background-color: #F2F2F2;
 }
 

@@ -218,14 +218,6 @@ public abstract class EfsDispatcherThreadAbstract
     //-----------------------------------------------------------
 
     //-----------------------------------------------------------
-    // Object Method Overrides.
-    //
-
-    //
-    // end of Object Method Overrides.
-    //-----------------------------------------------------------
-
-    //-----------------------------------------------------------
     // Get Methods.
     //
 
@@ -248,6 +240,16 @@ public abstract class EfsDispatcherThreadAbstract
     {
         return (mAffinity);
     } // end of affinity()
+
+    /**
+     * Returns {@code true} if this thread is running and
+     * {@code false} if thread is ended.
+     * @return {@code true} if this thread is running.
+     */
+    public final boolean isRunning()
+    {
+        return (mRunFlag);
+    } // end of isRunning()
 
     /**
      * Returns this dispatcher thread's performance statistics.

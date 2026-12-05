@@ -44,11 +44,16 @@ import org.efs.dispatcher.config.ThreadType;
 import org.efs.event.EfsTopicKey;
 import org.efs.event.IEfsEvent;
 import org.efs.io.EfsFile.AccessMode;
-import org.efs.io.EfsFileConnection.Retrieval;
+import static org.efs.io.EfsFile.CLOSED_FILE;
+import static org.efs.io.EfsFile.FILE_PREVIOUSLY_CREATED;
 import org.efs.io.EfsIntervalEndpoint.Clusivity;
-import org.efs.io.RetrievalCompleteEvent.CompletionType;
-import static org.efs.io.RetrievalCompleteEvent.CompletionType.RETRIEVAL_COMPLETED;
 import org.efs.io.TradeEvent.PriceTrend;
+import org.efs.io.event.ConnectReplyEvent;
+import org.efs.io.event.EfsResult;
+import org.efs.io.event.RetrievalCompleteEvent;
+import org.efs.io.event.RetrievalCompleteEvent.CompletionType;
+import static org.efs.io.event.RetrievalCompleteEvent.CompletionType.RETRIEVAL_COMPLETED;
+import org.efs.io.event.TagRetrieveInternalEvent;
 import org.efs.logging.AsyncLoggerFactory;
 import org.efs.util.DelayedExecution;
 import org.junit.jupiter.api.AfterEach;
@@ -391,10 +396,9 @@ public final class EfsFileTest
         {
             final EfsTopicKey<TradeEvent> key = null;
 
-            assertThatThrownBy(
-                () -> EfsFile.builder(key))
+            assertThatThrownBy(() -> EfsFile.builder(key))
                 .isInstanceOf(NullPointerException.class)
-                .hasMessage(EfsFile.NULL_TOPIC_KEY);
+                .hasMessage(EfsFile.NULL_KEY);
         } // end of nullTopicKeyTest()
 
         @Test
@@ -482,8 +486,7 @@ public final class EfsFileTest
             final int maxConnections = MAX_CONNECTIONS;
             final int maxRetrievals = MAX_RETRIEVALS;
             final String message =
-                String.format(
-                    EfsFile.UNKNOWN_DISPATCHER, dispatcher);
+                String.format(EfsFile.UNKNOWN_DISPATCHER, dispatcher);
 
             assertThatThrownBy(
                 () -> createEventFile(mTradeKey,
@@ -538,7 +541,7 @@ public final class EfsFileTest
         public void duplicateEventFileCreationTest()
         {
             final String message =
-                String.format(EfsFile.FILE_PREVIOUSLY_CREATED,
+                String.format(FILE_PREVIOUSLY_CREATED,
                               mTradeKey);
 
             assertThatThrownBy(
@@ -559,7 +562,7 @@ public final class EfsFileTest
 
             assertThatThrownBy(() -> EfsFile.getEventFile(key))
                 .isInstanceOf(NullPointerException.class)
-                .hasMessage(EfsFile.NULL_TOPIC_KEY);
+                .hasMessage(EfsFile.NULL_KEY);
         } // end of getNullTopicKey()
 
         @Test
@@ -582,8 +585,11 @@ public final class EfsFileTest
         {
             final AccessMode mode = null;
             final IEfsAgent agent = mPublisher;
+            final Consumer<ConnectReplyEvent<TradeEvent>> cb =
+                mPublisher::onConnect;
 
-            assertThatThrownBy(() -> mTradeFile.connect(mode, agent))
+            assertThatThrownBy(
+                () -> mTradeFile.connect(mode, agent, cb))
                 .isInstanceOf(NullPointerException.class)
                 .hasMessage(EfsFile.NULL_ACCESS_MODE);
         } // end of connectNullMode()
@@ -593,11 +599,28 @@ public final class EfsFileTest
         {
             final AccessMode mode = AccessMode.READ_WRITE;
             final IEfsAgent agent = null;
+            final Consumer<ConnectReplyEvent<TradeEvent>> cb =
+                mPublisher::onConnect;
 
-            assertThatThrownBy(() -> mTradeFile.connect(mode, agent))
+            assertThatThrownBy(
+                () -> mTradeFile.connect(mode, agent, cb))
                 .isInstanceOf(NullPointerException.class)
                 .hasMessage(EfsFile.NULL_AGENT);
         } // end of connectNullAgent()
+
+        @Test
+        public void connectionNullCallback()
+        {
+            final AccessMode mode = AccessMode.READ_WRITE;
+            final IEfsAgent agent = mPublisher;
+            final Consumer<ConnectReplyEvent<TradeEvent>> cb =
+                null;
+
+            assertThatThrownBy(
+                () -> mTradeFile.connect(mode, agent, cb))
+                .isInstanceOf(NullPointerException.class)
+                .hasMessage(EfsFile.NULL_COMPLETION_CALLBACK);
+        } // end of connectionNullCallback()
 
         @Test
         public void connectUnregisteredAgent()
@@ -607,11 +630,14 @@ public final class EfsFileTest
                 new AbstractTestAgent(
                     UNREGISERED_NAME, mode, mTradeFile)
                 {};
+            final Consumer<ConnectReplyEvent<TradeEvent>> cb =
+                mPublisher::onConnect;
             final String message =
                 String.format(EfsFile.UNREGISTERED_AGENT,
                               UNREGISERED_NAME);
 
-            assertThatThrownBy(() -> mTradeFile.connect(mode, agent))
+            assertThatThrownBy(
+                () -> mTradeFile.connect(mode, agent, cb))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage(message);
         } // end of connectUnregisteredAgent()
@@ -621,27 +647,23 @@ public final class EfsFileTest
         public void connectPolicyFailure()
             throws EfsFileInitializationException
         {
-            final String dispatcher = FILE_DISPATCHER;
-            final IConnectionPolicy policy =
-                (agent, accessMode) -> false;
-            final int maxConnection = MAX_CONNECTIONS;
-            final int maxRetrievals = MAX_RETRIEVALS;
             final String agentName = "snafu";
             final AccessMode accessMode = AccessMode.READ_ONLY;
             final TestAgent agent =
                 new TestAgent(agentName, accessMode, mTradeFile);
             final String text =
-                String.format(
-                    EfsFile.ACCESS_DENIED,
+                String.format(EfsFile.ACCESS_DENIED,
                     agent.name(),
                     mTradeKey,
                     accessMode);
 
             EfsDispatcher.register(agent, AGENT_DISPATCHER);
+            agent.open();
 
-            assertThatThrownBy(() -> agent.open())
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage(text);
+            assertThat(agent.connectResult())
+                .isEqualTo(EfsResult.FAILED);
+            assertThat(agent.connectText())
+                .isEqualTo(text);
 
             EfsDispatcher.deregister(agent);
         } // end of connectPolicyFailure()
@@ -652,25 +674,15 @@ public final class EfsFileTest
             throws EfsFileInitializationException
         {
             final AbstractTestAgent agent = mPublisher;
-            final AccessMode mode = AccessMode.READ_WRITE;
-            final String symbol = "EQTC";
-            final String topic = EXCHANGE + symbol;
-            final EfsTopicKey<TradeEvent> key =
-                EfsTopicKey.getKey(TradeEvent.class, topic);
-            final EfsFile<TradeEvent> file =
-                createEventFile(key,
-                                POLICY,
-                                FILE_DISPATCHER,
-                                MAX_CONNECTIONS,
-                                MAX_RETRIEVALS);
             final String text =
-                String.format(EfsFile.CLOSED_FILE, key.toString());
+                String.format(CLOSED_FILE,
+                              (mTradeFile.topicKey()).toString());
 
-            file.close();
+            mTradeFile.close();
 
-            assertThat(file.isOpen()).isFalse();
+            assertThat(mTradeFile.isOpen()).isFalse();
 
-            assertThatThrownBy(() -> file.connect(mode, agent))
+            assertThatThrownBy(() -> agent.open())
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage(text);
         } // end of connectClosedFile()
@@ -710,7 +722,6 @@ public final class EfsFileTest
         public void addAccessClosed()
         {
             final AbstractTestAgent agent = mTestAgent;
-            final AccessMode mode = agent.accessMode();
             final TradeEvent trade =
                 (TradeEvent.builder()).symbol(mSymbol)
                                       .price(Decimal2f.valueOf(1.23d))
@@ -719,7 +730,7 @@ public final class EfsFileTest
                                       .volume(4_300_000)
                                       .build();
             final EfsFileConnection<TradeEvent> eventFile =
-                mTradeFile.connect(mode, agent);
+                agent.open();
             final String message =
                 String.format(
                     EfsFileConnection.CLOSED_CONNECTION,
@@ -839,7 +850,6 @@ public final class EfsFileTest
         public void retrieveAccessClosed()
         {
             final AbstractTestAgent agent = mTestAgent;
-            final AccessMode mode = agent.accessMode();
             final EfsInterval interval = sInterval;
             final Query query = all(TradeEvent.class);
             final Consumer<EfsRow<TradeEvent>> eventCB =
@@ -847,7 +857,7 @@ public final class EfsFileTest
             final Consumer<RetrievalCompleteEvent<TradeEvent>> doneCB =
                 mRetriever::onDone;
             final EfsFileConnection<TradeEvent> eventFile =
-                mTradeFile.connect(mode, agent);
+                agent.open();
             final String message =
                 String.format(
                     EfsFileConnection.CLOSED_CONNECTION,
@@ -959,14 +969,14 @@ public final class EfsFileTest
                                       .build();
             final Set<Integer> tags = ImmutableSet.of();
             final int requestId = 12345;
-            final Retrieval<TradeEvent> request =
-                new Retrieval<>(requestId,
-                                mTestAgent.connection(),
-                                mTestAgent,
-                                sInterval,
-                                sAllQuery,
-                                mTestAgent::onEvent,
-                                mTestAgent::onDone);
+            final EfsRetrieval<TradeEvent> request =
+                new EfsRetrieval<>(requestId,
+                                   mTestAgent.connection(),
+                                   mTestAgent,
+                                   sInterval,
+                                   sAllQuery,
+                                   mTestAgent::onEvent,
+                                   mTestAgent::onDone);
             final long timeDelta = 10L;
             final int numEvents = (EVENT_QUEUE_SIZE + 2);
             final CountDownLatch continueSignal =
@@ -1055,12 +1065,12 @@ public final class EfsFileTest
                     .build();
             final EfsInterval interval = sInterval;
             final Query query = sAllQuery;
-            final Retrieval<TradeEvent> retrieval;
+            final EfsRetrieval<TradeEvent> retrieval;
             final CountDownLatch continueSignal =
                 new CountDownLatch(1);
             final CountDownLatch doneSignal = new CountDownLatch(1);
             final EfsFileConnection<TradeEvent> connection =
-                agent.connection();
+                agent.open();
 
             assertThat(connection.isOpen()).isTrue();
             assertThat(connection.agent()).isSameAs(agent);
@@ -1141,7 +1151,6 @@ public final class EfsFileTest
     @DisplayName("EfsFile add, retrieve tests")
     public final class EfsFileAddRetrieveTests
     {
-    //    @Disabled
         @Test
         @DisplayName("EfsFile retrieve past events only")
         public void pastRetrievalTest()
@@ -1200,7 +1209,6 @@ public final class EfsFileTest
             assertThat(mRetriever.tradesReceived()).isGreaterThan(0);
         } // end of pastRetrievalTest()
 
-    //    @Disabled
         @Test
         @DisplayName("EfsFile future event retrieval")
         public void futureRetrievalTest()
@@ -1255,7 +1263,6 @@ public final class EfsFileTest
             assertThat(mRetriever.tradesReceived()).isGreaterThan(0);
         } // end of futureRetrievalTest()
 
-    //    @Disabled
         @Test
         @DisplayName("EfsFile past and future event retrieval")
         public void pastAndFutureRetrievalTest()
@@ -1297,7 +1304,7 @@ public final class EfsFileTest
                 (EfsInterval.builder()).beginning(beginning)
                                        .ending(ending)
                                        .build();
-            Retrieval<TradeEvent> request;
+            EfsRetrieval<TradeEvent> request;
             String text;
 
             runTime = Duration.ofSeconds(runTimeSeconds);
@@ -1388,10 +1395,11 @@ public final class EfsFileTest
                 new TestRetriever("my-retriever", tradeFile);
             CountDownLatch doneSignal = new CountDownLatch(1);
 
-            assertThat(EfsFile.exists(key)).isTrue();
+            assertThat(EfsFile.exists(mTradeKey)).isTrue();
             assertThat(tradeFile.isOpen()).isTrue();
             assertThat(tradeFile.rowCount()).isZero();
-            assertThat(tradeFile.topicKey()).isEqualTo(key);
+            assertThat(tradeFile.topicKey())
+                .isEqualTo(key);
 
             EfsDispatcher.register(publisher, AGENT_DISPATCHER);
             EfsDispatcher.register(retriever, AGENT_DISPATCHER);
@@ -1935,11 +1943,12 @@ public final class EfsFileTest
             mTradeFile.close();
             EfsDispatcher.deregister(mTradeFile);
             mTradeFile =
-                builder.dispatcher(FILE_DISPATCHER)
-                       .fileExhaust(exhaustAgent::onExhaust,
-                                     exhaustAgent)
-                       .clock(sTestClock)
-                       .build();
+                (EfsFile<TradeEvent>)
+                    builder.dispatcher(FILE_DISPATCHER)
+                           .fileExhaust(exhaustAgent::onExhaust,
+                                         exhaustAgent)
+                           .clock(sTestClock)
+                           .build();
 
             // 3. Close and open publisher.
             mPublisher.close();
@@ -1972,10 +1981,11 @@ public final class EfsFileTest
 
             builder = EfsFile.builder(mTradeKey);
             mTradeFile =
-                builder.initializer(exhaustAgent::onInitialize)
-                       .dispatcher(FILE_DISPATCHER)
-                       .clock(sTestClock)
-                       .build();
+                (EfsFile<TradeEvent>)
+                    builder.initializer(exhaustAgent::onInitialize)
+                           .dispatcher(FILE_DISPATCHER)
+                           .clock(sTestClock)
+                           .build();
 
             assertThat(mTradeFile.rowCount())
                 .isEqualTo(exhaustAgent.tradesExhausted());
@@ -2056,9 +2066,12 @@ public final class EfsFileTest
                                                                     final int maxRetrievals)
         throws EfsFileInitializationException
     {
-        final EfsFile.Builder<E> builder = EfsFile.builder(key);
+        final EfsFile.Builder<E> builder =
+            EfsFile.builder(key);
 
-        return (builder.dispatcher(dispatcher)
+        return (
+            (EfsFile<E>)
+                builder.dispatcher(dispatcher)
                        .connectionPolicy(policy)
                        .maxConnections(maxConnections)
                        .maxRetrievals(maxRetrievals)

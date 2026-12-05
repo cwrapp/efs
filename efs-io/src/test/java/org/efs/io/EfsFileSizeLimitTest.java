@@ -61,14 +61,9 @@ public class EfsFileSizeLimitTest
     //
 
     /**
-     * Event file holds up to {@value} rows.
-     */
-    private static final long SIZE_LIMIT = 10L;
-
-    /**
      * Event file topic key format is {@value}.
      */
-    private static final String TOPIC_FORMAT = "/abc/efg/%2d";
+    private static final String TOPIC_FORMAT = "/abc/efg/%02d";
 
     /**
      * Event publisher name format is {@value}.
@@ -197,7 +192,7 @@ public class EfsFileSizeLimitTest
     public void setUp()
     {
         final String topic =
-            String.format(TOPIC_FORMAT, sTestIndex);
+            String.format(TOPIC_FORMAT, sTestIndex++);
 
         mTopicKey = EfsTopicKey.getKey(TradeEvent.class, topic);
         mTestClock = sTestClock;
@@ -240,11 +235,13 @@ public class EfsFileSizeLimitTest
         final EfsFile.Builder<TradeEvent> builder =
             EfsFile.builder(mTopicKey);
 
-        mTradeFile = builder.dispatcher(FILE_DISPATCHER)
-                            .sizePolicy(sizePolicy)
-                            .sizeLimit(sizeLimit)
-                            .initializer(initializer)
-                            .build();
+        mTradeFile =
+            (EfsFile<TradeEvent>)
+                builder.dispatcher(FILE_DISPATCHER)
+                       .sizePolicy(sizePolicy)
+                       .sizeLimit(sizeLimit)
+                       .initializer(initializer)
+                       .build();
 
         assertThat(mTradeFile.sizePolicy()).isEqualTo(sizePolicy);
         assertThat(mTradeFile.sizeLimit()).isEqualTo(sizeLimit);
@@ -295,10 +292,12 @@ public class EfsFileSizeLimitTest
             EfsFile.builder(mTopicKey);
         final TestLimitPublisher publisher;
 
-        mTradeFile = builder.dispatcher(FILE_DISPATCHER)
-                            .sizePolicy(sizePolicy)
-                            .sizeLimit(sizeLimit)
-                            .build();
+        mTradeFile =
+            (EfsFile<TradeEvent>)
+                builder.dispatcher(FILE_DISPATCHER)
+                       .sizePolicy(sizePolicy)
+                       .sizeLimit(sizeLimit)
+                       .build();
 
         publisher = generatePublisher();
         publisher.open();
@@ -325,10 +324,12 @@ public class EfsFileSizeLimitTest
         final TestLimitPublisher publisher;
         final String message;
 
-        mTradeFile = builder.dispatcher(FILE_DISPATCHER)
-                            .sizePolicy(sizePolicy)
-                            .sizeLimit(sizeLimit)
-                            .build();
+        mTradeFile =
+            (EfsFile<TradeEvent>)
+                builder.dispatcher(FILE_DISPATCHER)
+                       .sizePolicy(sizePolicy)
+                       .sizeLimit(sizeLimit)
+                       .build();
         message =
             String.format(
                 EfsFileConnection.FILE_AT_SIZE_LIMIT,

@@ -18,7 +18,7 @@ package org.efs.event;
 
 import java.time.Instant;
 import java.util.Objects;
-import org.efs.event.type.EfsEventLayout;
+import org.efs.event.layout.EfsEventLayout;
 
 /**
  * {@link BaseEvent} sub-class. Used to test

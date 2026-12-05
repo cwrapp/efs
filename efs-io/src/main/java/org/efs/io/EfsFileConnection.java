@@ -16,14 +16,10 @@
 
 package org.efs.io;
 
-import com.google.common.annotations.VisibleForTesting;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import com.googlecode.cqengine.query.Query;
-import static com.googlecode.cqengine.query.QueryFactory.and;
-import com.googlecode.cqengine.query.option.QueryOptions;
 import jakarta.annotation.Nonnull;
-import jakarta.annotation.Nullable;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
@@ -32,13 +28,17 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import org.efs.dispatcher.EfsDispatcher;
 import org.efs.dispatcher.IEfsAgent;
 import org.efs.event.IEfsEvent;
 import org.efs.io.EfsFile.AccessMode;
-import org.efs.io.RetrievalCompleteEvent.CompletionType;
+import org.efs.io.event.AddInternalEvent;
+import org.efs.io.event.DisconnectEvent;
+import org.efs.io.event.RetrievalCompleteEvent;
+import org.efs.io.event.RetrievalCompleteEvent.CompletionType;
+import org.efs.io.event.RetrievalInternalEvent;
+import org.efs.io.event.TagRetrieveInternalEvent;
 import org.efs.logging.AsyncLoggerFactory;
 import org.slf4j.Logger;
 
@@ -48,8 +48,8 @@ import org.slf4j.Logger;
  *
  * <p>
  * An {@code EfsFileConnection} is obtained by calling
- * {@link EfsFile#connect(EfsFile.AccessMode, IEfsAgent)} and
- * represents a single agent's connection to the file. This
+ * {@link EfsFile#connect(EfsFile.AccessMode, IEfsAgent, Consumer)}
+ * and represents a single agent's connection to the file. This
  * connection enforces access permissions (read-only, write-only,
  * or read-write) and manages the lifecycle of event additions
  * and retrieval subscriptions for that agent.
@@ -172,7 +172,7 @@ public class TradeEventExample {
         CountDownLatch completionLatch = new CountDownLatch(1);
 
         // 11) Retrieve and subscribe to matching trades
-        EfsFileConnection.Retrieval<TradeEvent> retrieval = readConn.retrieve(
+        EfsRetrieval<TradeEvent> retrieval = readConn.retrieve(
             interval,
             query,
             row -> {
@@ -249,7 +249,7 @@ static class ReaderAgent implements org.efs.dispatcher.IEfsAgent {
  *   </li>
  *   <li>
  *     Retrieval subscriptions are cancellable via
- *     {@link Retrieval#close()} and implement
+ *     {@link EfsRetrieval#close()} and implement
  *     {@link java.lang.AutoCloseable} for try-with-resources.
  *   </li>
  *   <li>
@@ -282,7 +282,7 @@ static class ReaderAgent implements org.efs.dispatcher.IEfsAgent {
  *
  * @see EfsFile
  * @see EfsFile.AccessMode
- * @see Retrieval
+ * @see EfsRetrieval
  * @see org.efs.dispatcher.EfsDispatcher
  *
  * @author <a href="mailto:rapp@acm.org">Charles W. Rapp</a>
@@ -297,13 +297,6 @@ public final class EfsFileConnection<E extends IEfsEvent>
     //-----------------------------------------------------------
     // Constants.
     //
-
-    /**
-     * When testing user-provided query use an empty query
-     * options instance.
-     */
-    private static final QueryOptions NO_OPTS =
-        new QueryOptions();
 
     // Exception messages.
 
@@ -443,7 +436,7 @@ public final class EfsFileConnection<E extends IEfsEvent>
      * This data member is only accessed within the dispatcher
      * thread, so it does not need to be a concurrent map.
      */
-    private final Map<Integer, Retrieval<E>> mActiveRequests;
+    private final Map<Integer, EfsRetrieval<E>> mActiveRequests;
 
     /**
      * Set to {@code true} if this event file connection is open
@@ -486,6 +479,22 @@ public final class EfsFileConnection<E extends IEfsEvent>
     //
 
     /**
+     * Returns <em>approximate</em> number of rows in efs file.
+     * These reason this value is approximate is due to rows
+     * are added asynchronously to file. It is possible that at
+     * the time of this call, new rows are being added.
+     * @return approximate row count.
+     */
+    public long rowCount()
+    {
+        return (mEventFile.rowCount());
+    } // end of rowCount()
+
+    //
+    // end of Get Methods.
+    //-----------------------------------------------------------
+
+    /**
      * Returns underlying efs event file.
      * @return underlying efs event file.
      */
@@ -523,18 +532,6 @@ public final class EfsFileConnection<E extends IEfsEvent>
     } // end of accessMode()
 
     /**
-     * Returns <em>approximate</em> number of rows in efs file.
-     * These reason this value is approximate is due to rows
-     * are added asynchronously to file. It is possible that at
-     * the time of this call, new rows are being added.
-     * @return approximate row count.
-     */
-    public long rowCount()
-    {
-        return (mEventFile.rowCount());
-    } // end of rowCount()
-
-    /**
      * Returns current instant as per the current {@code Clock}.
      * @return clock's current instant.
      */
@@ -542,31 +539,6 @@ public final class EfsFileConnection<E extends IEfsEvent>
     {
         return (mEventFile.instant());
     } // end of instant()
-
-    //
-    // end of Get Methods.
-    //-----------------------------------------------------------
-
-    //-----------------------------------------------------------
-    // Set Methods.
-    //
-
-    /**
-     * Marks this connection as closed. Invoked by
-     * {@link EfsFile#onClose()} when underlying file is closing.
-     * Does not cancel active retrievals; that is handled
-     * separately by {@link EfsFile}.
-     *
-     * @see EfsFile#close()
-     */
-    /* package */ void markClosed()
-    {
-        mOpenFlag.set(false);
-    } // end of markClosed()
-
-    //
-    // end of Set Methods.
-    //-----------------------------------------------------------
 
     /**
      * Asynchronously appends given event to underlying
@@ -684,17 +656,17 @@ public final class EfsFileConnection<E extends IEfsEvent>
      * </dl>
      * <pre>{@code
      * // Assuming 'connection' is an open EfsFileConnection<TradeEvent> with write access
-     * TradeEvent trade = new TradeEvent("AAPL", 150.25, 1000L);
-     *
-     * try {
-     *     Instant publishedAt = connection.add(trade);
-     *     System.out.println("Trade added at " + publishedAt);
-     * } catch (IllegalStateException e) {
-     *     System.err.println("Cannot add: " + e.getMessage());
-     * } catch (NullPointerException e) {
-     *     System.err.println("Trade must not be null");
-     * }
-     * }</pre>
+TradeEvent trade = new TradeEvent("AAPL", 150.25, 1000L);
+
+try {
+    Instant publishedAt = connection.add(trade);
+    System.out.println("Trade added at " + publishedAt);
+} catch (IllegalStateException e) {
+    System.err.println("Cannot add: " + e.getMessage());
+} catch (NullPointerException e) {
+    System.err.println("Trade must not be null");
+}
+}</pre>
      *
      * @param event the event to append to the file; must not be
      * {@code null} and must be an instance of type {@code E}.
@@ -839,18 +811,18 @@ public final class EfsFileConnection<E extends IEfsEvent>
      * </dl>
      * <pre>{@code
      * // Assuming 'connection' is an open EfsFileConnection<TradeEvent> with write access
-     * Set<Integer> tags = new TreeSet<>(List.of(FIRST_TRADE_OF_THE_DAY));
-     * TradeEvent trade = new TradeEvent("AAPL", 150.25, 1000L);
-     *
-     * try {
-     *     Instant publishedAt = connection.add(tags, trade);
-     *     System.out.println("Trade added at " + publishedAt);
-     * } catch (IllegalStateException e) {
-     *     System.err.println("Cannot add: " + e.getMessage());
-     * } catch (NullPointerException e) {
-     *     System.err.println("Trade must not be null");
-     * }
-     * }</pre>
+Set<Integer> tags = new TreeSet<>(List.of(FIRST_TRADE_OF_THE_DAY));
+TradeEvent trade = new TradeEvent("AAPL", 150.25, 1000L);
+
+try {
+    Instant publishedAt = connection.add(tags, trade);
+    System.out.println("Trade added at " + publishedAt);
+} catch (IllegalStateException e) {
+    System.err.println("Cannot add: " + e.getMessage());
+} catch (NullPointerException e) {
+    System.err.println("Trade must not be null");
+}
+}</pre>
      *
      * @param tags user-defined tags associated with event; must
      * not be {@code null} or contain {@code null} values. The
@@ -971,11 +943,11 @@ public final class EfsFileConnection<E extends IEfsEvent>
      *     {@code IllegalStateException}.
      *   </li>
      *   <li>
-     *     Creates a new {@link Retrieval} instance encapsulating
-     *     interval, query, callbacks, and agent.
+     *     Creates a new {@link EfsRetrieval} instance
+     *     encapsulating interval, query, callbacks, and agent.
      *   </li>
      *   <li>
-     *     Wraps the {@code Retrieval} in a
+     *     Wraps the {@code EfsRetrieval} in a
      *     {@link RetrievalInternalEvent} and dispatches it to
      *     event file's dispatcher thread via
      *    {@link EfsDispatcher#dispatch}, passing the file's
@@ -983,14 +955,14 @@ public final class EfsFileConnection<E extends IEfsEvent>
      *    handler.
      *   </li>
      *   <li>
-     *     Adds the {@code Retrieval} to this connection's active
-     *     retrieval list for cancellation tracking.
+     *     Adds the {@code EfsRetrieval} to this connection's
+     *     active retrieval list for cancellation tracking.
      *   </li>
      *   <li>
-     *     Returns {@code Retrieval} instance to the caller so
+     *     Returns {@code EfsRetrieval} instance to the caller so
      *     events and completion can be received via callbacks,
      *     and the retrieval can be cancelled via
-     *     {@link Retrieval#close()}.
+     *     {@link EfsRetrieval#close()}.
      *   </li>
      * </ol>
      * <br>
@@ -1000,9 +972,9 @@ public final class EfsFileConnection<E extends IEfsEvent>
      * </dl>
      * <p>
      * Although this method returns immediately with a
-     * {@code Retrieval} subscription, the actual query execution
-     * and event matching occur asynchronously on the file's
-     * dispatcher thread. This means:
+     * {@code EfsRetrieval} subscription, the actual query
+     * execution and event matching occur asynchronously on the
+     * file's dispatcher thread. This means:
      * </p>
      * <ul>
      *   <li>
@@ -1094,7 +1066,7 @@ public final class EfsFileConnection<E extends IEfsEvent>
      *       </li>
      *       <li>
      *         The retrieval is cancelled by the caller via
-     *         {@link Retrieval#close()}.
+     *         {@link EfsRetrieval#close()}.
      *       </li>
      *       <li>
      *         The underlying file is closed.
@@ -1156,7 +1128,7 @@ public final class EfsFileConnection<E extends IEfsEvent>
      * <p>
      * The returned {@code Retrieval} is {@link AutoCloseable},
      * allowing try-with-resources usage. Call
-     * {@link Retrieval#close()} or use try-with-resources to
+     * {@link EfsRetrieval#close()} or use try-with-resources to
      * cancel an active retrieval. Cancellation is idempotent:
      * calling {@code doClose()} on an already-completed retrieval
      * has no effect.
@@ -1257,9 +1229,9 @@ subscription.doClose();
      * providing completion time and reason. Invoked on agent's
      * dispatcher thread. Exceptions thrown by this callback are
      * logged but do not prevent the retrieval from closing.
-     * @return a {@link Retrieval} subscription that can be
+     * @return a {@link EfsRetrieval} subscription that can be
      * queried for status or cancelled via
-     * {@link Retrieval#close()}; never {@code null}.
+     * {@link EfsRetrieval#close()}; never {@code null}.
      * @throws NullPointerException
      * if any of {@code interval}, {@code query}, {@code eventCB},
      * or {@code completionCB} is {@code null}.
@@ -1275,19 +1247,19 @@ subscription.doClose();
      * @see EfsIntervalEndpoint
      * @see com.googlecode.cqengine.query.QueryFactory
      * @see EfsFile#attribute(String)
-     * @see Retrieval
+     * @see EfsRetrieval
      * @see RetrievalCompleteEvent
      * @see EfsFile#onRetrieve(RetrievalInternalEvent)
      * @see EfsDispatcher#dispatch
      * @see #add(IEfsEvent)
      */
     @Nonnull
-    public Retrieval<E> retrieve(@Nonnull final EfsInterval interval,
-                                 @Nonnull final Query<EfsRow<E>> query,
-                                 @Nonnull final Consumer<EfsRow<E>> eventCB,
-                                 @Nonnull final Consumer<RetrievalCompleteEvent<E>> completionCB)
+    public EfsRetrieval<E> retrieve(@Nonnull final EfsInterval interval,
+                                    @Nonnull final Query<EfsRow<E>> query,
+                                    @Nonnull final Consumer<EfsRow<E>> eventCB,
+                                    @Nonnull final Consumer<RetrievalCompleteEvent<E>> completionCB)
     {
-        final Retrieval<E> retval;
+        final EfsRetrieval<E> retval;
 
         // Validate arguments.
         Objects.requireNonNull(interval, NULL_INTERVAL);
@@ -1299,13 +1271,14 @@ subscription.doClose();
         // connection and file are open.
         validateState(AccessMode.READ_ONLY, WRITE_ONLY_ACCESS);
 
-        retval = new Retrieval<>(sRetrieveIds.getAndIncrement(),
-                                 this,
-                                 mAgent,
-                                 interval,
-                                 query,
-                                 eventCB,
-                                 completionCB);
+        retval =
+            new EfsRetrieval<>(sRetrieveIds.getAndIncrement(),
+                               this,
+                               mAgent,
+                               interval,
+                               query,
+                               eventCB,
+                               completionCB);
 
         sLogger.debug(
             "{}: {} retrieving events over interval {}, query {}.",
@@ -1412,6 +1385,32 @@ subscription.doClose();
     } // end of retrieve(int, Consumer, Consumer)
 
     /**
+     * Removes a completed retrieval from active requests list.
+     * Invoked by
+     * {@link EfsRetrieval#doClose(Instant, CompletionType)} when
+     * a retrieval transitions to the completed state.
+     * @param retrieval remove this request from active requests.
+     *
+     * @see EfsRetrieval#doClose(Instant, CompletionType)
+     */
+    public void retrievalComplete(final EfsRetrieval<E> retrieval)
+    {
+        final int rId = retrieval.id();
+
+        if (!mActiveRequests.containsKey(rId))
+        {
+            sLogger.warn(
+                "{} connection: retrieval {} not found in active requests.",
+                mEventFile.name(),
+                rId);
+        }
+        else
+        {
+            mActiveRequests.remove(rId);
+        }
+    } // end of retrievalComplete(Retrieval)
+
+    /**
      * Closes all active retrieval requests. If this event file
      * is already closed, then does nothing (idempotent).
      * <p>
@@ -1427,16 +1426,19 @@ subscription.doClose();
     {
         if (mOpenFlag.compareAndSet(true, false))
         {
-            final List<Retrieval<E>> copy =
+            final List<EfsRetrieval<E>> copy =
                 ImmutableList.copyOf(mActiveRequests.values());
+            final DisconnectEvent.Builder<E> builder =
+                DisconnectEvent.builder();
+            final DisconnectEvent<E> event =
+                builder.connection(this).build();
 
             mActiveRequests.clear();
 
             // Close retrievals on event file dispatcher thread.
-            EfsDispatcher.dispatch(
-                () ->
+            EfsDispatcher.dispatch(() ->
                     {
-                        for (Retrieval<E> r : copy)
+                        for (EfsRetrieval<E> r : copy)
                         {
                             try
                             {
@@ -1459,36 +1461,23 @@ subscription.doClose();
             // file's set on the callers thread and not on the
             // event file's dispatcher thread, remove connection
             // on the caller's thread as well.
-            mEventFile.onDisconnect(this);
+            EfsDispatcher.dispatch(
+                mEventFile::onDisconnect, event, mEventFile);
         }
     } // end of doClose()
 
     /**
-     * Removes a completed retrieval from active requests list.
-     * Invoked by {@link Retrieval#markCompleted(Instant)} or
-     * {@link Retrieval#doClose(Instant, CompletionType)} when a
-     * retrieval transitions to the completed state.
-     * @param retrieval remove this request from active requests.
-     *
-     * @see Retrieval#markCompleted(Instant)
-     * @see Retrieval#doClose(Instant, CompletionType)
+     * Marks this file connection as closed due to parent
+     * {@link EfsFile} closing.
      */
-    /* package */ void retrievalComplete(final Retrieval<E> retrieval)
+    public void markClosed()
     {
-        final int rId = retrieval.id();
+        mOpenFlag.set(false);
+    } // end of markClosed()
 
-        if (!mActiveRequests.containsKey(rId))
-        {
-            sLogger.warn(
-                "{} connection: retrieval {} not found in active requests.",
-                mEventFile.name(),
-                rId);
-        }
-        else
-        {
-            mActiveRequests.remove(rId);
-        }
-    } // end of retrievalComplete(Retrieval)
+    //
+    // end of IEfsFileConnection Interface Implementation.
+    //-----------------------------------------------------------
 
     /**
      * Validates that connect mode allows for specified action
@@ -1529,673 +1518,4 @@ subscription.doClose();
         // connections being closed. So if the underlying event
         // file is closed, then this connection is closed.
     } // end of validateState(final AccessMode mode)
-
-//---------------------------------------------------------------
-// Inner classes.
-//
-
-    /**
-     * Represents an active or completed event retrieval
-     * subscription from an {@link EfsFileConnection}.
-     * <p>
-     * A {@code Retrieval} encapsulates a single agent's
-     * subscription to events within a specified
-     * {@link EfsInterval} and matching a CQEngine {@link Query}.
-     * It manages the delivery of matching historical events
-     * and/or future events, along with completion notification.
-     * </p>
-     * <p>
-     * Instances are created internally by
-     * {@link EfsFileConnection#retrieve} and can not be
-     * instantiated directly.
-     * </p>
-     * <h2>Lifecycle</h2>
-     * <p>
-     * A {@code Retrieval} progresses through the following
-     * states:
-     * </p>
-     * <ul>
-     *   <li>
-     *     <strong>Active:</strong> Created by
-     *     {@code retrieve()}, the subscription is waiting for or
-     *     is receiving events. Query {@link #isCompleted()} to
-     *     check if still active.
-     *   </li>
-     *   <li>
-     *     <strong>Completed:</strong> Reached when:
-     *     <ul>
-     *       <li>
-     *         All historical events within the interval have
-     *         been delivered and the interval does not extend
-     *         into the future.
-     *       </li>
-     *       <li>
-     *         Current time moves past the interval's ending
-     *         point.
-     *       </li>
-     *       <li>
-     *         Retrieval is cancelled by the caller via
-     *         {@link #close()}.
-     *       </li>
-     *       <li>
-     *         Underlying {@link EfsFileConnection} is closed.
-     *       </li>
-     *       <li>
-     *         Underlying {@link EfsFile} is closed.
-     *       </li>
-     *     </ul>
-     *   </li>
-     *   <li>
-     *     <strong>Completion notification:</strong> Upon
-     *     transition to completed, the completion callback
-     *     provided to {@code retrieve()} is invoked exactly once
-     *     on the agent's dispatcher thread with a
-     *     {@link RetrievalCompleteEvent} specifying
-     *     completion time and type (e.g.,
-     *     {@link RetrievalCompleteEvent.CompletionType#RETRIEVAL_COMPLETED},
-     *     {@link RetrievalCompleteEvent.CompletionType#USER_CANCEL},
-     *     {@link RetrievalCompleteEvent.CompletionType#FILE_CLOSED}, or
-     *     {@link RetrievalCompleteEvent.CompletionType#CONNECTION_CLOSED}).
-     *   </li>
-     * </ul>
-     *
-     * <h2>Event Delivery</h2>
-     * <p>
-     * Matching events are delivered in ascending row-index order
-     * via the event callback provided to
-     * {@link EfsFileConnection#retrieve}. All delivery occurs
-     * asynchronously on the agent's dispatcher thread, not on
-     * the caller's thread. The callback receives {@link EfsRow}
-     * instances; access the stored event via
-     * {@link EfsRow#getEvent()}, the publish timestamp via
-     * {@link EfsRow#getPublishTimestamp()}, and the row index via
-     * {@link EfsRow#getRowIndex()}.
-     * </p>
-     *
-     * <h2>Cancellation</h2>
-     * <p>
-     * Call {@link #close()} to cancel an active retrieval. The
-     * method implements {@link AutoCloseable}, enabling
-     * try-with-resources usage:
-     * <pre>{@code
-     * try (Retrieval<MyEvent> sub = connection.retrieve(...)) {
-    // Subscription is active
-}  // doClose() is automatically called, cancelling the subscription
-}</pre>
-     * <p>
-     * Cancellation is idempotent: calling {@code doClose()} on an
-     * already-completed retrieval has no effect. The completion
-     * callback is invoked with
-     * {@link RetrievalCompleteEvent.CompletionType#USER_CANCEL}
-     * if cancellation succeeds.
-     * </p>
-     * <p style="background-color:#ffcccc;padding:5px;border: 2px solid darkred;">
-     * <strong>WARNING!</strong> Because events are retrieved
-     * asynchronously, placing a {@code Retrieval} instance
-     * within a try-with-resources requires the current thread to
-     * block until the retrieval completes (effectively turning
-     * the asynchronous retrieval into synchronous). Failure to
-     * do this results in the retrieval request being closed
-     * before the request is processed by the event file.
-     * </p>
-     *
-     * <h2>Status and Information</h2>
-     * <ul>
-     *   <li>
-     *     {@link #isCompleted()}: Returns {@code true} if the
-     *     retrieval has reached completion (either naturally or
-     *     via cancellation).
-     *   </li>
-     *   <li>
-     *     {@link #completionType()}: Returns the
-     *     {@link RetrievalCompleteEvent.CompletionType} if
-     *     completed; {@code null} if still active.
-     *   </li>
-     *   <li>
-     *     {@link #id()}: Returns a unique JVM-wide retrieval
-     *     identifier.
-     *   </li>
-     *   <li>
-     *     {@link #agent()}: Returns the {@link IEfsAgent} owning
-     *     this retrieval.
-     *   </li>
-     *   <li>
-     *     {@link #interval()}: Returns the {@link EfsInterval}
-     *     specified when the retrieval was created.
-     *   </li>
-     *   <li>
-     *     {@link #toString()}: Returns a human-readable summary
-     *     of the retrieval including ID, agent name, interval,
-     *     and query.
-     *   </li>
-     * </ul>
-     *
-     * <h2>Threading Model</h2>
-     * <p>
-     * All {@code Retrieval} operations are thread-safe. Status
-     * queries ({@link #isCompleted()},
-     * {@link #completionType()}, etc.) can be called from any
-     * thread and return atomic snapshots. Event delivery and
-     * cancellation are coordinated by the underlying file's
-     * dispatcher thread, ensuring consistent state transitions.
-     * </p>
-     *
-     * <h2>Integration with EfsFile</h2>
-     * <p>
-     * Active retrievals are registered with the underlying
-     * {@link EfsFile} in order to receive matching new rows as
-     * they are added (if the interval extends into the future).
-     * The file invokes package-private methods
-     * ({@link #matches(EfsRow)}, {@link #isAtEnd(EfsRow)},
-     * {@link #postRow(EfsEnvelope, Metrics)},
-     * {@link #doClose(Instant, CompletionType)}) to match
-     * incoming events and notify the retrieval of completion.
-     * </p>
-     *
-     * <h2>Example: Historical Retrieval with Cancellation</h2>
-     * <pre>{@code
-     * // Retrieve trades from the last 30 minutes
-EfsInterval interval = EfsInterval.builder()
-    .beginning(EfsDurationEndpoint.builder()
-        .timeOffset(Duration.ofMinutes(-30), Clusivity.INCLUSIVE)
-        .build())
-    .ending(EfsDurationEndpoint.builder()
-        .now(Clusivity.INCLUSIVE)
-        .build())
-    .build();
-
-Query<EfsRow<TradeEvent>> query = QueryFactory.all(TradeEvent.class);
-
-Retrieval<TradeEvent> retrieval = connection.retrieve(
-    interval,
-    query,
-    row -> {
-        System.out.println("Trade: " + row.getEvent().symbol()
-            + " at row " + row.getRowIndex());
-    },
-    completion -> {
-        System.out.println("Retrieval complete: " + completion.completionType());
-    }
-);
-
-// Check status
-if (!retrieval.isCompleted()) {
-    System.out.println("Retrieval " + retrieval.id() + " is active");
-}
-
-// Later, cancel if still active
-if (!retrieval.isCompleted()) {
-    retrieval.doClose();
-}
-}</pre>
-     *
-     * <h3>Example: Future Subscription</h3>
-     * <pre>{@code
-     * // Subscribe to all future trades
-EfsInterval interval = EfsInterval.builder()
-    .beginning(EfsDurationEndpoint.builder()
-        .now(Clusivity.INCLUSIVE)
-        .build())
-    .ending(EfsDurationEndpoint.builder()
-        .endNever()  // No end time
-        .build())
-    .build();
-
-// Filter for high-value trades
-Query<EfsRow<TradeEvent>> query = QueryFactory.greaterThan(
-    file.attribute("quantity"), 5000L);
-
-try (Retrieval<TradeEvent> subscription = connection.retrieve(
-    interval,
-    query,
-    row -> System.out.println("Large trade: " + row.getEvent()),
-    completion -> System.out.println("Subscription ended")
-)) {
-    // Subscription is active and will receive all matching future trades
-    Thread.sleep(60_000);  // Run for 1 minute
-}  // doClose() is automatically called
-}</pre>
-     *
-     * <h2>Error Handling</h2>
-     * <ul>
-     *   <li>
-     *     Exceptions thrown by the event callback are logged but
-     *     do not interrupt the retrieval or prevent other events
-     *     from being delivered.
-     *   </li>
-     *   <li>
-     *     Exceptions thrown by the completion callback are
-     *     logged but do not prevent the retrieval from
-     *     transitioning to completed.
-     *   </li>
-     *   <li>
-     *     If {@link #close()} is called on an already-completed
-     *     retrieval, it simply returns without error
-     *     (idempotent).
-     *   </li>
-     * </ul>
-     *
-     * <h2>Package-Private Implementation Details</h2>
-     * <p>
-     * The following package-private methods are invoked by
-     * {@link EfsFile} on the dispatcher thread and should not be
-     * called directly:
-     * </p>
-     * <ul>
-     *   <li>
-     *     {@link #matches(EfsRow)}: Evaluates whether a newly
-     *     inserted row satisfies both the interval and user
-     *     query.
-     *   </li>
-     *   <li>
-     *     {@link #isAtEnd(EfsRow)}: Checks if a row has moved
-     *     past the interval's ending point.
-     *   </li>
-     *   <li>
-     *     {@link #postRow(EfsEnvelope, Metrics)}: Dispatches a
-     *     matching row to the event callback on the agent's
-     *     thread, updating the efs event file metrics as a side
-     *     effect.
-     *   </li>
-     *   <li>
-     *     {@link #doClose(Instant, CompletionType)}: Marks
-     *     retrieval as completed (if not already) and invokes
-     *     completion callback.
-     *   </li>
-     *   <li>
-     *     {@link #intervalQuery(Query, Query)}: Combines
-     *      beginning, ending, and user queries into a final
-     *      composite query used for event matching.
-     *   </li>
-     * </ul>
-     *
-     * @param <E> the event type retrieved (must implement
-     * {@link IEfsEvent})
-     *
-     * @see EfsFileConnection
-     * @see EfsFileConnection#retrieve
-     * @see EfsFile
-     * @see EfsInterval
-     * @see RetrievalCompleteEvent
-     * @see org.efs.dispatcher.EfsDispatcher
-     */
-    public static final class Retrieval<E extends IEfsEvent>
-        implements AutoCloseable
-    {
-    //-----------------------------------------------------------
-    // Member data.
-    //
-
-        //-------------------------------------------------------
-        // Locals.
-        //
-
-        /**
-         * Retrieval identifier. Unique within JVM.
-         */
-        private final int mId;
-
-        /**
-         * Retrieval is for this event file.
-         */
-        @Nonnull
-        private final EfsFileConnection<E> mEventFile;
-
-        /**
-         * Dispatch retrieved rows to this agent.
-         */
-        @Nonnull
-        private final IEfsAgent mAgent;
-
-        /**
-         * Retrieve rows within this interval.
-         */
-        @Nonnull
-        private final EfsInterval mInterval;
-
-        /**
-         * User event condition.
-         */
-        @Nonnull
-        private final Query<EfsRow<E>> mUserQuery;
-
-        /**
-         * Used to retrieve events based on end interval point.
-         * This data member is not final because it is generated
-         * after the retrieval instance is created and when the
-         * retrieval is performed on the dispatcher thread.
-         */
-        private Query<EfsRow<E>> mIntervalEndQuery;
-
-        /**
-         * Complete efs row query combining interval beginning,
-         * interval ending, and user event query.
-         */
-        private Query<EfsRow<E>> mRowQuery;
-
-        /**
-         * Post events to this agent callback.
-         */
-        @Nonnull
-        private final Consumer<EfsRow<E>> mEventCB;
-
-        /**
-         * Post {@link RetrievalCompleteEvent} to this callback
-         * method.
-         */
-        @Nonnull
-        private final Consumer<RetrievalCompleteEvent<E>> mCompletionCB;
-
-        /**
-         * Set to {@code true} when retrieval request reaches
-         * completion. This may be due to all requested rows
-         * being retrieved or user cancellation. Initialized to
-         * {@code false}.
-         */
-        private final AtomicBoolean mCompletionFlag;
-
-        /**
-         * If {@link #mCompletionFlag} is {@code true}, then set
-         * to completion reason; otherwise is {@code null}.
-         */
-        private final AtomicReference<CompletionType> mCompletionType;
-
-    //-----------------------------------------------------------
-    // Member methods.
-    //
-
-        //-------------------------------------------------------
-        // Constructors.
-        //
-
-        /**
-         * Creates an agent retrieval request.
-         * @param id unique retrieval identifier.
-         * @param file efs event file connection.
-         * @param agent efs agent requesting retrieval.
-         * @param interval event retrieval interval.
-         * @param userQuery user retrieval query.
-         * @param eventCB forward retrieved events to this
-         * callback.
-         * @param completionCB report retrieval completion on
-         * this callback.
-         */
-        @VisibleForTesting
-        /* package */ Retrieval(final int id,
-                                final EfsFileConnection<E> file,
-                                final IEfsAgent agent,
-                                final EfsInterval interval,
-                                final Query<EfsRow<E>> userQuery,
-                                final Consumer<EfsRow<E>> eventCB,
-                                final Consumer<RetrievalCompleteEvent<E>> completionCB)
-        {
-            mId = id;
-            mEventFile = file;
-            mAgent = agent;
-            mInterval = interval;
-            mUserQuery = userQuery;
-            mEventCB = eventCB;
-            mCompletionCB = completionCB;
-            mCompletionFlag = new AtomicBoolean();
-            mCompletionType = new AtomicReference<>();
-        } // end of Retrieval(...)
-
-        //
-        // end of Constructors.
-        //-------------------------------------------------------
-
-        //-------------------------------------------------------
-        // AutoCloseable Interface Implementation.
-        //
-
-        /**
-         * Reports to {@link EfsFile} that this retrieval request
-         * is now canceled and should be removed from request
-         * list. Does nothing if this request is marked
-         * completed.
-         * @throws Exception
-         * if an error occurs canceling this retrieval request.
-         */
-        @Override
-        public void close()
-            throws Exception
-        {
-            // Is this file connection open?
-            if (doClose(mEventFile.instant(),
-                      CompletionType.USER_CANCEL))
-            {
-                final EfsFile<E> file = mEventFile.eventFile();
-
-                // Yes, now it is closed. Inform the event file
-                // of this fact so it can remove this now defunt
-                // retrieval.
-                EfsDispatcher.dispatch(
-                    file::onCancel,
-                    new CancelInternalEvent<>(
-                        mEventFile.instant(),
-                        CompletionType.USER_CANCEL,
-                        this),
-                    mAgent);
-            }
-        } // end of doClose()
-
-        //
-        // end of AutoCloseable Interface Implementation.
-        //-------------------------------------------------------
-
-        //-------------------------------------------------------
-        // Object Method Overrides.
-        //
-
-        @Override
-        public String toString()
-        {
-            return (
-                String.format(
-                    "[id=%d, agent=%s, status=%s, interval=%s, query=%s]",
-                    mId,
-                    mAgent.name(),
-                    (isCompleted() ?
-                     "completed (" + mCompletionType + ")" :
-                     "active"),
-                    mInterval,
-                    mUserQuery));
-        } // end of toString()
-
-        //
-        // end of Object Method Overrides.
-        //-------------------------------------------------------
-
-        //-------------------------------------------------------
-        // Get Methods.
-        //
-
-        /**
-         * Returns {@code true} if retrieval request has reached
-         * completion and should now be removed from request
-         * list; {@code false} if request is still active.
-         * @return {@code true} if retrieval request is
-         * completed.
-         *
-         * @see #completionType()
-         */
-        public boolean isCompleted()
-        {
-            return (mCompletionFlag.get());
-        } // end of isCompleted()
-
-        /**
-         * Returns retrieval's completion type. Will be
-         * {@code null} if retrieval is not yet completed.
-         * @return retrieval completion type.
-         *
-         * @see #isCompleted()
-         */
-        @Nullable
-        public CompletionType completionType()
-        {
-            return (mCompletionType.get());
-        } // end of completionType()
-
-        /**
-         * Returns unique retrieval identifier. Uniqueness is
-         * within JVM.
-         * @return JVM-wide unique retrieval identifier.
-         */
-        public int id()
-        {
-            return (mId);
-        } // end of id()
-
-        /**
-         * Returns agent retrieving rows.
-         * @return retrieving agent.
-         */
-        public IEfsAgent agent()
-        {
-            return (mAgent);
-        } // end of agent()
-
-        /**
-         * Returns retrieval interval.
-         * @return retrieval interval.
-         */
-        public EfsInterval interval()
-        {
-            return (mInterval);
-        } // end of interval()
-
-        /**
-         * Returns {@code true} if given row is beyond interval
-         * ending and {@code false} if not. Returning
-         * {@code true} means that the retrieval request is
-         * completed.
-         * @param row latest event row.
-         * @return {@code true} if retrieval request has reached
-         * completion.
-         */
-        /* package */ boolean isAtEnd(final EfsRow<E> row)
-        {
-            return (!mIntervalEndQuery.matches(row, NO_OPTS));
-        } // end of isAtEnd(Instant, long)
-
-        //
-        // end of Get Methods.
-        //-------------------------------------------------------
-
-        //-------------------------------------------------------
-        // Set Methods.
-        //
-
-        /**
-         * Sets interval query for a retrieval request for future
-         * events, creates the overall efs row query, and returns
-         * row query.
-         * @param beginQuery beginning interval query.
-         * @param endQuery ending interval query.
-         */
-        /* package */ Query<EfsRow<E>> intervalQuery(final Query<EfsRow<E>> beginQuery,
-                                                     final Query<EfsRow<E>> endQuery)
-        {
-            mIntervalEndQuery = endQuery;
-
-            mRowQuery = and(beginQuery, endQuery, mUserQuery);
-
-            return (mRowQuery);
-        } // end of intervalQuery(Query, Query)
-
-        //
-        // end of Set Methods.
-        //-------------------------------------------------------
-
-        /**
-         * Returns {@code true} if given row and encapsulated
-         * event satisfies both the interval beginning, interval
-         * ending, and user queries; otherwise returns
-         * {@code false}.
-         * @param row compare this efs table row against both
-         * interval and user queries.
-         * @return {@code true} if row and event satisfy interval
-         * and user event queries.
-         */
-        /* package */ boolean matches(final EfsRow<E> row)
-        {
-            return (mRowQuery.matches(row, NO_OPTS));
-        } // end of matches(EfsRow)
-
-        /**
-         * Dispatches event row to retrieval agent.
-         * @param row postRow this row to agent.
-         * @param metrics used to track event dispatch failures.
-         * @throws IllegalStateException
-         * if target agent's event queue is full.
-         */
-        /* package */ void postRow(final EfsRow<E> row,
-                                   final EfsFile.Metrics<E> metrics)
-        {
-            try
-            {
-                EfsDispatcher.dispatch(mEventCB, row, mAgent);
-            }
-            catch (Exception jex)
-            {
-                // Increment dispatch failure and re-throw
-                // exception to caller.
-                metrics.incrementDispatchFailure();
-
-                throw (jex);
-            }
-        } // end of postRow(EfsRow<>, Metrics<>)
-
-        /**
-         * Returns {@code true} if this retrieval was closed and
-         * {@code false} if already closed.
-         * @param timestamp time retrieval reached completion.
-         * @param completionType reason retrieval is being
-         * closed.
-         * @return {@code true} if retrieval was open and
-         * subsequently closed.
-         */
-        @SuppressWarnings ("unchecked")
-        /* package */ boolean doClose(final Instant timestamp,
-                                      final CompletionType completionType)
-        {
-            final boolean retcode =
-                mCompletionFlag.compareAndSet(false, true);
-
-            // Is this retrieval request completed?
-            if (retcode)
-            {
-                sLogger.debug("Retrieval {}: completed, {}",
-                              mId,
-                              completionType);
-
-                // No, mark this request as completed and have
-                // the event file cancel this request.
-                mCompletionType.set(completionType);
-
-                // Remove this retrieval from the agent's list.
-                mEventFile.retrievalComplete(this);
-
-                // Let the agent know this retrieval is
-                // completed.
-                try
-                {
-                    EfsDispatcher.dispatch(
-                        mCompletionCB,
-                        new RetrievalCompleteEvent(
-                            completionType, timestamp, this),
-                        mAgent);
-                }
-                catch (Exception jex)
-                {
-                    sLogger.warn(
-                        "Failed to dispatch retrieval completion to agent {}",
-                        mAgent.name());
-                }
-            }
-
-            return (retcode);
-        } // end of doClose(Instant, CompletionType)
-    } // end of class Retrieval
 } // end of class EfsFileConnection

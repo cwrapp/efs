@@ -82,6 +82,32 @@ import org.slf4j.LoggerFactory;
  *   </li>
  * </ol>
  * <p>
+ * For example, the following creates and starts an EFS
+ * dispatcher with two blocking worker threads. The call to
+ * {@code build()} stores the dispatcher by name and starts its
+ * threads before returning.
+ * </p>
+ * <pre><code>import org.efs.dispatcher.EfsDispatcher;
+import org.efs.dispatcher.EfsDispatcher.DispatcherType;
+import org.efs.dispatcher.IEfsDispatcher;
+import org.efs.dispatcher.config.ThreadType;
+
+final IEfsDispatcher orderDispatcher =
+    EfsDispatcher.builder("OrderDispatcher")
+                 .dispatcherType(DispatcherType.EFS)
+                 .threadType(ThreadType.BLOCKING)
+                 .numThreads(2)
+                 .eventQueueCapacity(128)
+                 .runQueueCapacity(16)
+                 .maxEvents(8)
+                 .build();</code></pre>
+ * <p>
+ * Create and register agents after the dispatcher has been built:
+ * </p>
+ * <pre><code>final IEfsAgent orderAgent = new OrderAgent();
+
+EfsDispatcher.register(orderAgent, "OrderDispatcher");</code></pre>
+ * <p>
  * <strong>Note:</strong> dispatchers must be created and started
  * when the application starts and are run for application's
  * duration. Dispatchers must be up and running prior to create
@@ -95,7 +121,7 @@ import org.slf4j.LoggerFactory;
  * Also note that there is no way is provided to stop a
  * dispatcher once started.
  * </p>
- * <h2>Pinned Dispatcher</h2>
+ * <h2>Creating a Pinned Dispatcher</h2>
  * <p>
  * A {@link DispatcherType#EFS_PINNED pinned dispatcher}
  * contains a single
@@ -131,6 +157,46 @@ import org.slf4j.LoggerFactory;
  *     Agent cannot be de-registered from its dispatcher.
  *   </li>
  * </ul>
+ * <p>
+ * The pinned agent must be created before the dispatcher. The
+ * following example assigns the dispatcher thread to any
+ * available core, binds the thread to that core, and reserves
+ * the whole core:
+ * </p>
+ * <pre><code>import org.efs.dispatcher.EfsDispatcher;
+import org.efs.dispatcher.EfsDispatcher.DispatcherType;
+import org.efs.dispatcher.IEfsAgent;
+import org.efs.dispatcher.IEfsDispatcher;
+import org.efs.dispatcher.config.ThreadAffinityConfig;
+import org.efs.dispatcher.config.ThreadAffinityConfig.AffinityType;
+
+final IEfsAgent marketDataAgent = new MarketDataAgent();
+final ThreadAffinityConfig affinity = new ThreadAffinityConfig();
+affinity.setAffinityType(AffinityType.ANY_CORE);
+affinity.setBindFlag(true);
+affinity.setWholeCoreFlag(true);
+
+final IEfsDispatcher marketDataDispatcher =
+    EfsDispatcher.builder("MarketDataDispatcher")
+                 .dispatcherType(DispatcherType.EFS_PINNED)
+                 .threadAffinity(affinity)
+                 .eventQueueCapacity(1024)
+                 .pinnedAgent(marketDataAgent)
+                 .build();</code></pre>
+ * <p>
+ * Building the dispatcher registers the agent and starts its
+ * pinned thread. Do not call
+ * {@link EfsDispatcher#register(IEfsAgent, String)} for this
+ * agent.
+ * </p>
+ * <p>
+ * Unlike {@code EFS} and {@code SPECIAL} dispatcher types,
+ * an {@code EFS_PINNED} dispatcher cannot be defined in a
+ * configuration file and automatically created when that file
+ * is loaded. That is due to the fact that the pinned agent must
+ * be created <em>before</em> the pinned dispatcher. Therefore,
+ * pinned dispatchers may only be created programatically.
+ * </p>
  * <p>
  * Pinned dispatchers should be used with care and should be
  * considered an advanced use of {@code EfsDispatcher}. This
@@ -1438,6 +1504,7 @@ public final class EfsDispatcher
     private void startupPinned(final IEfsAgent agent)
     {
         final String threadName = generateThreadName(0);
+        Exception startupException = null;
 
         try
         {
@@ -1476,7 +1543,14 @@ public final class EfsDispatcher
                 {}
             }
 
-            mState = DispatcherState.STARTED;
+            if (mThreads[0].isRunning())
+            {
+                mState = DispatcherState.STARTED;
+            }
+            else
+            {
+                mState = DispatcherState.START_FAILED;
+            }
         }
         catch (Exception jex)
         {
@@ -1492,13 +1566,17 @@ public final class EfsDispatcher
             }
 
             mState = DispatcherState.START_FAILED;
+            startupException = jex;
+        }
 
+        if (mState == DispatcherState.START_FAILED)
+        {
             throw (
                 new ThreadStartException(
                     mDispatcherName,
                     threadName,
                     "dispatcher thread start failed",
-                    jex));
+                    startupException));
         }
     } // end of startupPinned(IEfsAgent)
 

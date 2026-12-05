@@ -40,5 +40,6 @@ Without this configuration present, some functionality in the IDE may be limited
         <word>nullable</word>
         <word>programmatically</word>
         <word>typesafe</word>
+        <word>validator</word>
     </spellchecker-wordlist>
 </project-shared-configuration>

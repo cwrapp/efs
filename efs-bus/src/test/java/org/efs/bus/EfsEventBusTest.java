@@ -145,6 +145,8 @@ public class EfsEventBusTest
         final int maxEvents = eventQueueCapacity;
         final EfsDispatcher.Builder builder =
             EfsDispatcher.builder(TEST_DISPATCHER_NAME);
+        final CountDownLatch exhaustSignal =
+            new CountDownLatch(1);
 
         builder.numThreads(numThreads)
                .threadType(threadType)
@@ -159,7 +161,8 @@ public class EfsEventBusTest
         sMockAnotherPublisher = mock(IEfsAgent.class);
         sMockSubscriber = mock(IEfsAgent.class);
         sMockAnotherSubscriber = mock(IEfsAgent.class);
-        sExhaustAgent = new ExhaustAgent(EXHAUST_NAME);
+        sExhaustAgent =
+            new ExhaustAgent(EXHAUST_NAME, exhaustSignal);
 
         // Register mock agents with dispatcher
         when(sMockPublisher.name()).thenReturn(PUBLISHER_NAME_0);
@@ -225,7 +228,6 @@ public class EfsEventBusTest
     @DisplayName("Bus Creation and Retrieval")
     public final class BusCreationTests
     {
-
         @Test
         @DisplayName("Should create bus with unique name")
         public void createBusWithUniqueNameTest()
@@ -894,7 +896,10 @@ public class EfsEventBusTest
         {
             final AtomicReference<TestEvent> receivedEvent =
                 new AtomicReference<>();
-            final CountDownLatch signal = new CountDownLatch(1);
+            final CountDownLatch receiveSignal =
+                new CountDownLatch(1);
+            final CountDownLatch exhaustSignal =
+                sExhaustAgent.doneSignal();
             final EfsTopicKey<TestEvent> topicKey =
                 mTestTopicKey;
             final Consumer<EfsSubscribeStatus<TestEvent>> sscb =
@@ -905,7 +910,7 @@ public class EfsEventBusTest
                 event ->
                 {
                     receivedEvent.set(event.event());
-                    signal.countDown();
+                    receiveSignal.countDown();
                 };
             final IEfsAgent publisher = sMockPublisher;
             final IEfsAgent subscriber = sMockSubscriber;
@@ -930,10 +935,21 @@ public class EfsEventBusTest
                 // EfsDispatcher.
                 try
                 {
-                    signal.await();
+                    receiveSignal.await();
                 }
                 catch (InterruptedException interrupt)
-                {}
+                {
+                    (Thread.currentThread()).interrupt();
+                }
+
+                try
+                {
+                    exhaustSignal.await();
+                }
+                catch (InterruptedException interrupt)
+                {
+                    (Thread.currentThread()).interrupt();
+                }
 
                 assertThat(receivedEvent.get()).isNotNull()
                                                .isSameAs(event);

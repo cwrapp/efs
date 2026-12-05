@@ -49,6 +49,7 @@ import static org.efs.io.EfsFileTest.SYMBOL;
 import static org.efs.io.EfsFileTest.TEST_TIME;
 import org.efs.io.EfsIntervalEndpoint.Clusivity;
 import org.efs.io.TradeEvent.PriceTrend;
+import org.efs.io.event.RetrievalCompleteEvent;
 import org.efs.logging.AsyncLoggerFactory;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -64,7 +65,7 @@ import org.slf4j.Logger;
  * @author <a href="mailto:rapp@acm.org">Charles W. Rapp</a>
  */
 
-public class EfsFileInitializationTest
+public final class EfsFileInitializationTest
 {
 //---------------------------------------------------------------
 // Member data.
@@ -144,11 +145,6 @@ public class EfsFileInitializationTest
      * Store received trades in this list.
      */
     private List<EfsRow<TradeEvent>> mReceivedTrades;
-
-    /**
-     * Stored exhausted trades in this list.
-     */
-    private List<EfsRow<TradeEvent>> mExhaustTrades;
 
     /**
      * Decrement when retrieval is complete.
@@ -622,10 +618,11 @@ public class EfsFileInitializationTest
             rows = rowBuilder.build();
             initializer = () -> { return (rows.iterator()); };
 
-            tradeFile = builder.dispatcher(FILE_DISPATCHER)
-                               .initializer(initializer)
-                               .clock(sTestClock)
-                               .build();
+            tradeFile =
+                builder.dispatcher(FILE_DISPATCHER)
+                       .initializer(initializer)
+                       .clock(sTestClock)
+                       .build();
 
             assertThat(tradeFile.getSystemClock())
                 .isSameAs(sTestClock);
@@ -634,8 +631,7 @@ public class EfsFileInitializationTest
                                    AccessMode.READ_WRITE,
                                    tradeFile);
             EfsDispatcher.register(agent, AGENT_DISPATCHER);
-            connection =
-                tradeFile.connect(AccessMode.READ_ONLY, agent);
+            connection = agent.open();
             interval = generateInterval(rows.size());
 
             sLogger.debug(

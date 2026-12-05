@@ -17,7 +17,7 @@
 package org.efs.event;
 
 import com.google.common.base.Strings;
-import org.efs.event.type.EfsEventLayout;
+import org.efs.event.layout.EfsEventLayout;
 
 /**
  * Base event class used to test {@link EfsEventLayout}.
