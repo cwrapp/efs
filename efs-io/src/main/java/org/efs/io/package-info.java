@@ -97,8 +97,8 @@
  *
  * <p>
  * Retrieval is controlled through
- * {@link org.efs.io.EfsFileConnection.Retrieval Retrieval} subscriptions
- * returned from
+ * {@link org.efs.io.EfsRetrieval EfsRetrieval}
+ * subscriptions returned from
  * {@link org.efs.io.EfsFileConnection#retrieve(org.efs.io.EfsInterval, com.googlecode.cqengine.query.Query, java.util.function.Consumer, java.util.function.Consumer) EfsFile.retrieve}.
  * </p>
  *

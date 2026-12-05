@@ -29,6 +29,7 @@ import org.decimal4j.immutable.Decimal2f;
 import org.efs.io.EfsFile.AccessMode;
 import static org.efs.io.EfsFileTest.GMT;
 import org.efs.io.TradeEvent.PriceTrend;
+import org.efs.io.event.RetrievalCompleteEvent;
 import org.efs.logging.AsyncLoggerFactory;
 import org.slf4j.Logger;
 

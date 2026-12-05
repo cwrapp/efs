@@ -20,8 +20,8 @@ import com.googlecode.cqengine.query.Query;
 import jakarta.annotation.Nullable;
 import java.util.concurrent.CountDownLatch;
 import org.efs.io.EfsFile.AccessMode;
-import org.efs.io.EfsFileConnection.Retrieval;
-import org.efs.io.RetrievalCompleteEvent.CompletionType;
+import org.efs.io.event.RetrievalCompleteEvent;
+import org.efs.io.event.RetrievalCompleteEvent.CompletionType;
 
 /**
  * Test agent
@@ -133,7 +133,7 @@ public final class TestAgent
     //-----------------------------------------------------------
 
     @SuppressWarnings ("unchecked")
-    public Retrieval<TradeEvent> retrieve(final EfsInterval interval,
+    public EfsRetrieval<TradeEvent> retrieve(final EfsInterval interval,
                                           final Query query)
     {
         return (mTradeConnection.retrieve(interval,

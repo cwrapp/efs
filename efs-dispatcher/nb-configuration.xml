@@ -33,8 +33,10 @@ Without this configuration present, some functionality in the IDE may be limited
         <word>javadoc</word>
         <word>lifecycle</word>
         <word>natively</word>
+        <word>programatically</word>
         <word>programmatically</word>
         <word>remoting</word>
+        <word>synchronizers</word>
         <word>typesafe</word>
         <word>untyped</word>
     </spellchecker-wordlist>

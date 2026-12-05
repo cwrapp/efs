@@ -19,6 +19,7 @@ package org.efs.bus;
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Strings;
 import com.google.common.collect.ImmutableList;
+import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.time.Clock;
 import java.time.Instant;
@@ -387,11 +388,19 @@ import org.slf4j.Logger;
  * persistent store should <em>not</em> use
  * {@link #subscribeInbox(EfsTopicKey, Consumer, Consumer, IEfsAgent) inbox subscriptions}.
  * </p>
+ * <p>
+ * If {@link EfsDispatchTarget} is used in an efs event to allow
+ * responses to be directly posted to the requesting agent, then
+ * that response will not be exhausted <em>unless</em>
+ * {@link #route(IEfsEvent, IEfsAgent, EfsDispatchTarget)} is
+ * used. This method first forwards the event to the dispatch
+ * target and then posts the event to the exhaust agent.
+ * </p>
  *
  * @author <a href="mailto:rapp@acm.org">Charles W. Rapp</a>
  */
 
-public class EfsEventBus
+public final class EfsEventBus
 {
 //---------------------------------------------------------------
 // Member data.
@@ -543,6 +552,13 @@ public class EfsEventBus
     public static final String BUS_PREVIOUSLY_CREATED =
         "bus \"%s\" previously created";
 
+    /**
+     * A {@code null} dispatch target results in a
+     * {@code NullPointerException} with message {@value}.
+     */
+    public static final String NULL_DISPATCH_TARGET =
+        "dispatchTarget is null";
+
     //-----------------------------------------------------------
     // Statics.
     //
@@ -662,6 +678,7 @@ public class EfsEventBus
      * settings. Note that builder settings are validated.
      * @param builder contains event bus settings.
      */
+    @SuppressWarnings ("unchecked")
     private EfsEventBus(final Builder builder)
     {
         mBusName = builder.mBusName;
@@ -1667,6 +1684,47 @@ public class EfsEventBus
     } // end of subscribeRouter(EfsTopicKey, IEventRouter)
 
     /**
+     * Extends {@code EfsDispatchTarget} with event exhaust.
+     * The event is first dispatched to given target and then
+     * posted to exhaust agent.
+     * @param <E> efs event type
+     * @param event post this event to dispatch target.
+     * @param publisher agent posting this {@code event} to
+     * dispatch target. Used to retrieve publishing agent's
+     * logical clock.
+     * @param dispatchTarget specifies agent and callback to
+     * which {@code event} is dispatched.
+     * @throws NullPointerException
+     * if either {@code event}, {@code publisher}, or
+     * {@code dispatchTarget} is {@code null}.
+     */
+    public <E extends IEfsEvent> void route(@Nonnull final E event,
+                                            @Nonnull final IEfsAgent publisher,
+                                            @Nonnull final EfsDispatchTarget<E> dispatchTarget)
+    {
+        final Instant pubTimestamp = instant();
+        final AtomicLong logicalClock;
+        final EfsEnvelope<E> envelope;
+
+        Objects.requireNonNull(event, NULL_EVENT);
+        Objects.requireNonNull(publisher, NULL_AGENT);
+        Objects.requireNonNull(dispatchTarget,
+                               NULL_DISPATCH_TARGET);
+
+        dispatchTarget.dispatch(event);
+
+        // Place event within an envelope and exhaust event.
+        logicalClock = logicalClock(publisher.name());
+        envelope =
+            new EfsEnvelope<>(mBusName,
+                              pubTimestamp,
+                              dispatchTarget.agent(),
+                              logicalClock.getAndIncrement(),
+                              event);
+        exhaust(envelope);
+    } // end of route(E, EfsDispatchTarget<>)
+
+    /**
      * Returns efs event bus associated with the given name. If
      * there is no such event bus for given name, then returns
      * {@code null}.
@@ -2020,6 +2078,18 @@ public class EfsEventBus
                 event.logicalTimestamp());
         }
     } // end of doExhaust(EfsEnvelope<>)
+
+    /**
+     * Returns logical clock associated with efs agent name.
+     * @param agentName efs agent name.
+     * @return logical clock.
+     */
+    private static AtomicLong logicalClock(final String agentName)
+    {
+        return (
+            sLogicalClocks.computeIfAbsent(
+                agentName, t -> new AtomicLong()));
+    } // end of logicalClock(String)
 
 //---------------------------------------------------------------
 // Inner classes.
@@ -2648,18 +2718,6 @@ public class EfsEventBus
                        .activePublishers(activePubs)
                        .build());
         } // end of generatePublishStatus()
-
-        /**
-         * Returns logical clock associated with efs agent name.
-         * @param agentName efs agent name.
-         * @return logical clock.
-         */
-        private AtomicLong logicalClock(final String agentName)
-        {
-            return (
-                sLogicalClocks.computeIfAbsent(
-                    agentName, t -> new AtomicLong()));
-        } // end of logicalClock(String)
     } // end of class TopicFeed
 
     /**

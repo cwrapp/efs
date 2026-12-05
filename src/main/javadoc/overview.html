@@ -56,6 +56,7 @@
             </ol>
           </li>
           <li><a href="#AgentActivation">Agent Activation</a></li>
+          <li><a href="#EventTransmission">Event Transmission</a></li>
           <li><a href="#BackgroundEfs" tabindex="0">efs Background</a></li>
           <li><a href="#FrameworkCompare">Framework Comparison</a></li>
         </ol>
@@ -76,7 +77,7 @@
     <div style="color: #ffff00; font-size: 50px; text-align: center;">Event File System</div>
     <div style="color: #f2f2f2; font-size: 10px; text-align: right;">
       <!-- UPDATE FOR RELEASE -->
-      Updated: September 7, 2026<br/>Version: 0.7.4
+      Updated: December 5, 2026<br/>Version: 0.8.0
     </div>
   </div>
 
@@ -409,6 +410,33 @@ public void onAppEvent(final AppEvent event) {
       application code.
     </li>
   </ol>
+  <h2><a id="EventTransmission">Event Transmission</a></h2>
+  <p>
+    efs release 0.8.0 introduces the ability to transmit an
+    {@link org.efs.event.IEfsEvent}-implementing class across a
+    network using
+    <a href="https://github.com/aeron-io/aeron" target="_blank">Aeron messaging.</a>
+    The application is responsible for establishing connections
+    using the Aeron API. See the link for detailed explanation
+    and demonstration on how to use Aeron to communicate between
+    processes on the same host and across a network.
+  </p>
+  <p>
+    The {@code org.efs.net} package provides
+    the ability to encode efs events to and decode from an Aeron
+    buffer. This is possible because the encoded event is
+    preceded by a header containing a user-assigned,
+    non-negative, 8-bytes event identifier and version. This pair
+    allows efs to associate an event class with its
+    {@link org.efs.net.codec.IEncoder encoder} and
+    {@link org.efs.net.codec.IDecoder decoder}. See
+    {@code org.efs.net} package comments for a detailed
+    explanation of this API.
+  </p>
+  <p>
+    A Maven plug-in for automatically generating efs event codecs
+    is envisioned for a future release.
+  </p>
   <h2><a id="BackgroundEfs">efs Background</a></h2>
   <p>
     efs is a direct descendent of the 25 year old
@@ -466,7 +494,7 @@ public void onAppEvent(final AppEvent event) {
   </p>
   <p>
     <!-- UPDATE FOR RELEASE -->
-    Updated: September 7, 2026<br>Version: 0.7.4
+    Updated: December 5, 2026<br>Version: 0.8.0
   </p>
 
     @author <a href="mailto:rapp@acm.org">Charles Rapp</a>

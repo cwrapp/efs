@@ -27,8 +27,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import org.decimal4j.api.Decimal;
 import org.decimal4j.scale.Scale2f;
 import org.efs.io.EfsFile.AccessMode;
-import org.efs.io.EfsFileConnection.Retrieval;
-import org.efs.io.RetrievalCompleteEvent.CompletionType;
+import org.efs.io.event.RetrievalCompleteEvent;
+import org.efs.io.event.RetrievalCompleteEvent.CompletionType;
 import org.efs.logging.AsyncLoggerFactory;
 import org.slf4j.Logger;
 
@@ -65,7 +65,7 @@ public final class TestRetriever
     /**
      * Retrieval request.
      */
-    private Retrieval<TradeEvent> mRequest;
+    private EfsRetrieval<TradeEvent> mRequest;
 
     /**
      * Track number of trades received.
@@ -120,7 +120,7 @@ public final class TestRetriever
     // Get Methods.
     //
 
-    public Retrieval<TradeEvent> request()
+    public EfsRetrieval<TradeEvent> request()
     {
         return (mRequest);
     } // end of request()
@@ -172,7 +172,7 @@ public final class TestRetriever
 
     public void onDone(final RetrievalCompleteEvent<TradeEvent> event)
     {
-        final Retrieval<TradeEvent> request = event.retrieval();
+        final EfsRetrieval<TradeEvent> request = event.retrieval();
 
         mReason = event.completionType();
 

@@ -83,7 +83,7 @@ public final class EfsDispatcherThreadPinned
     /**
      * Single efs agent pinned to this dispatcher thread.
      */
-    private final EfsAgentAbstract mPinnedAgent;
+    private final EfsAgentPinned mPinnedAgent;
 
 //---------------------------------------------------------------
 // Member methods.
@@ -133,7 +133,7 @@ public final class EfsDispatcherThreadPinned
     public void run()
     {
         final String threadName = this.getName();
-        final AffinityLock affinityLock;
+        AffinityLock affinityLock = null;
         long busyStart;
         int eventCount;
 
@@ -141,12 +141,31 @@ public final class EfsDispatcherThreadPinned
         mStats.updateState(DispatcherThreadState.BUSY,
                            mPinnedAgent.agentName());
 
-        // Note: mAffinity is guaranteed to be not null.
-        affinityLock = setAffinity();
+        try
+        {
+            // Note: mAffinity is guaranteed to be not null.
+            affinityLock = setAffinity();
 
-        sLogger.debug("{}: running agent {}.",
-                      threadName,
-                      mPinnedAgent);
+            sLogger.debug("{}: running agent {}.",
+                          threadName,
+                          mPinnedAgent);
+        }
+        catch (Exception jex)
+        {
+            sLogger.error(
+                "{}: failed to set thread affinity, thread not running.",
+                threadName,
+                jex);
+
+            // Set run flag to false to mark this thread as
+            // down and then decrement agent start-up signal
+            // to let dispatcher know this thread start failed.
+            // NOTE: this exception will *not* reach the
+            // dispatcher because Thread.start() catches all
+            // exceptions.
+            mRunFlag = false;
+            (mPinnedAgent.startSignal()).countDown();
+        }
 
         while (mRunFlag && mPinnedAgent.isRegistered())
         {
@@ -179,7 +198,11 @@ public final class EfsDispatcherThreadPinned
             }
         }
 
-        releaseAffinity(affinityLock);
+        // Affinity lock is null if setAffinity threw exception.
+        if (affinityLock != null)
+        {
+            releaseAffinity(affinityLock);
+        }
 
         sLogger.debug("{}: stopped.", threadName);
     } // end of run()

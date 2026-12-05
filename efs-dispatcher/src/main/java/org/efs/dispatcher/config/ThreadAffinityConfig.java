@@ -18,6 +18,8 @@ package org.efs.dispatcher.config;
 
 import com.google.common.collect.ImmutableList;
 import com.typesafe.config.ConfigException;
+import com.typesafe.config.Optional;
+import jakarta.annotation.Nullable;
 import java.util.List;
 import net.openhft.affinity.AffinityStrategies;
 
@@ -359,6 +361,7 @@ public final class ThreadAffinityConfig
      * CPU which with the thread will have affinity. Default
      * setting is {@code null} if no strategies are defined.
      */
+    @Nullable
     private List<AffinityStrategies> mStrategies;
 
 //---------------------------------------------------------------
@@ -375,7 +378,10 @@ public final class ThreadAffinityConfig
     public ThreadAffinityConfig()
     {
         mAffinityType = AffinityType.ANY_CPU;
+        mBindFlag = false;
+        mWholeCore = false;
         mCpuId = -1;
+        mOffset = 0;
     } // end of ThreadAffinityConfig()
 
     //
@@ -404,6 +410,7 @@ public final class ThreadAffinityConfig
      *
      * @see #getWholeCoreFlag()
      */
+    @Optional
     public boolean getBindFlag()
     {
         return (mBindFlag);
@@ -419,6 +426,7 @@ public final class ThreadAffinityConfig
      *
      * @see #getBindFlag()
      */
+    @Optional
     public boolean getWholeCoreFlag()
     {
         return (mWholeCore);
@@ -431,6 +439,7 @@ public final class ThreadAffinityConfig
      * @return CPU_ID identifier or &lt; zero if no identifier
      * specified.
      */
+    @Optional
     public int getCpuId()
     {
         return (mCpuId);
@@ -442,6 +451,7 @@ public final class ThreadAffinityConfig
      * zero for any other affinity type.
      * @return CPU offset or zero if no offset specified.
      */
+    @Optional
     public int getLastMinusOffset()
     {
         return (mOffset);
@@ -453,6 +463,8 @@ public final class ThreadAffinityConfig
      * to {@code null} for any other affinity type.
      * @return CPU_ID selection strategies.
      */
+    @Optional
+    @Nullable
     public List<AffinityStrategies> getStrategies()
     {
         return (mStrategies);

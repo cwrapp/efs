@@ -16,6 +16,8 @@
 
 package org.efs.bus;
 
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.efs.dispatcher.IEfsAgent;
 
 /**
@@ -41,9 +43,14 @@ public final class ExhaustAgent
     private final String mAgentName;
 
     /**
+     * Decrement when event is exhausted.
+     */
+    private final CountDownLatch mDoneSignal;
+
+    /**
      * Tracks number of exhaust calls.
      */
-    private int mExhaustCount;
+    private final AtomicInteger mExhaustCount;
 
 //---------------------------------------------------------------
 // Member methods.
@@ -54,12 +61,17 @@ public final class ExhaustAgent
     //
 
     /**
-     * Creates a new instance of ExhaustAgent.
+     * Creates a new exhaust agent for given name and signal.
+     * @param name unique agent name.
+     * @param signal exhausted signal.
      */
-    public ExhaustAgent(final String name)
+    public ExhaustAgent(final String name,
+                        final CountDownLatch signal)
     {
         mAgentName = name;
-    } // end of ExhaustAgent(String)
+        mDoneSignal = signal;
+        mExhaustCount = new AtomicInteger();
+    } // end of ExhaustAgent(String, CountDownLatch)
 
     //
     // end of Constructors.
@@ -83,9 +95,14 @@ public final class ExhaustAgent
     // Get Methods.
     //
 
+    public CountDownLatch doneSignal()
+    {
+        return (mDoneSignal);
+    } // end of doneSignal()
+
     public int exhaustCount()
     {
-        return (mExhaustCount);
+        return (mExhaustCount.get());
     } // end of exhaustCount()
 
     //
@@ -98,7 +115,7 @@ public final class ExhaustAgent
 
     public void resetCount()
     {
-        mExhaustCount = 0;
+        mExhaustCount.set(0);
     } // end of resetCount()
 
     //
@@ -111,7 +128,8 @@ public final class ExhaustAgent
 
     public void onExhaust(final EfsEnvelope<PerformanceEvent> event)
     {
-        ++mExhaustCount;
+        mExhaustCount.incrementAndGet();
+        mDoneSignal.countDown();
     } // end of onExhaust(EfsEnvelope<>)
 
     //

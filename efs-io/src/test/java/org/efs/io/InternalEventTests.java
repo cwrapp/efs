@@ -16,12 +16,15 @@
 
 package org.efs.io;
 
+import org.efs.io.event.RetrievalCompleteEvent;
+import org.efs.io.event.CancelInternalEvent;
+import org.efs.io.event.AddInternalEvent;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import static org.assertj.core.api.Assertions.assertThat;
-import org.efs.io.EfsFileConnection.Retrieval;
-import org.efs.io.RetrievalCompleteEvent.CompletionType;
+import org.efs.io.EfsRetrieval;
+import org.efs.io.event.RetrievalCompleteEvent.CompletionType;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -50,7 +53,7 @@ public class InternalEventTests
     //
 
     private static Instant sTimestamp;
-    private static Retrieval<SampleEvent> sRetrieval;
+    private static EfsRetrieval<SampleEvent> sRetrieval;
 
     //-----------------------------------------------------------
     // Locals.
@@ -73,7 +76,7 @@ public class InternalEventTests
             ZonedDateTime.of(1776, 7, 4, 10, 24, 12, 0, tz);
 
         sTimestamp = zdt.toInstant();
-        sRetrieval = Mockito.mock(Retrieval.class);
+        sRetrieval = Mockito.mock(EfsRetrieval.class);
     } // end of setUpClass()
 
     //

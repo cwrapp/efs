@@ -1,3 +1,53 @@
+# 0.8.0: December 5, 2026
+
+  - Added the `org.efs.net` module for encoding and decoding efs
+    events in Aeron buffers.
+    * `EfsEncoder` writes the event identifier and version header
+      followed by the encoded event body. Encoders are registered
+      by event identifier and version and removed when no longer
+      needed.
+    * `EfsFragmentHandler` reads event headers, selects the
+      registered decoder, and dispatches decoded events to an
+      `EfsDispatchTarget`. It is designed to be wrapped in an
+      Aeron `FragmentAssembler`.
+    * `EfsEventHeader` represents the stable, positive event
+      identifier and version that precede every encoded event.
+    * `EfsOutputBuffer` and `EfsInputBuffer` provide sequential
+      Aeron buffer access for writing and reading primitive values,
+      byte arrays, and encoded object fields.
+    * Added `IEncoder`, `IDecoder`, and `ICodec` interfaces for
+      defining event and value wire formats.
+    * Added checked `EncodeException` and `DecodeException`
+      exceptions for encoder and decoder failures.
+    * Added codecs for arrays, classes, enums, files, strings,
+      URIs, UUIDs, numeric types, and Java time types.
+    * Added JUnit tests for encoders, fragment handling, buffer
+      operations, codec round trips, and malformed or out-of-range
+      input.
+
+  - Reworked `org.efs.io` retrieval handling.
+    * Added `EfsRetrieval`, a lifecycle object for active retrieval
+      subscriptions. Retrievals can be inspected for completion
+      and closed when no longer needed.
+    * Added asynchronous connection and disconnection handling
+      through the `org.efs.io.event` internal event classes.
+    * Moved internal event classes used by `EfsFile` and
+      `EfsFileConnection` into `org.efs.io.event`.
+
+  - Renamed `org.efs.event.type` to `org.efs.event.layout`.
+    * `EfsEventLayout` and `InvalidEventException` now reside in
+      `org.efs.event.layout`.
+    * Updated event layout tests and package documentation for the
+      renamed package.
+
+  - Continued package documentation and API usability improvements.
+    * Added package Javadocs and usage examples for `org.efs.net`,
+      `EfsEncoder`, and `EfsFragmentHandler`.
+    * Added `org.efs.net` information to the project README.
+    * Updated Javadocs and tests across the affected modules.
+    * Updated dependency and build plugin versions for the 0.8.0
+      release.
+
 # 0.7.4: September 7, 2026
 
   - org.efs.io.EfsFile

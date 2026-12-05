@@ -18,9 +18,17 @@
  * {@link org.efs.dispatcher.EfsDispatcher Dispatcher} forwards
  * {@link org.efs.event.IEfsEvent events} to
  * {@link org.efs.dispatcher.IEfsAgent agents} in an effectively
- * single-threaded manner. This introduction explains what an
+ * single-threaded manner. {@code Dispatcher} is a concurrent
+ * programming model - but stands thread-centric concurrent
+ * programming on its head. See
+ * <a href="#juc-programming">java.util.concurrent</a> for
+ * an  explanation of how {@code Dispatcher} differs from Java
+ * concurrent programming package.
+ * <p>
+ * This introduction explains what an
  * event and agent are, how dispatcher forwards events to agents,
  * and how agents are effectively single-threaded.
+ * </p>
  * <h2>Design Goals</h2>
  * <ul>
  *   <li>
@@ -207,6 +215,34 @@ public final class AlgoApplication {
  *   </li>
  * </ul>
  * <h2><a id="FrameworkCompare">Comparison with Existing Concurrency Frameworks</a></h2>
+ * <h3><a id="juc-programming">java.util.concurrent</a></h3>
+ * The {@link java.util.concurrent} package provides threads,
+ * queues and concurrent collections, synchronizers, and timers.
+ * Its typical model is to divide work among multiple threads and
+ * use {@link java.util.concurrent.Future} types to coordinate
+ * their results. In that model, threads are the primary
+ * abstraction and data is scheduled around them.
+ * <p>
+ * EFS Dispatcher reverses that emphasis. An application creates
+ * one or more dispatchers, each owning one or more worker
+ * threads. A dispatcher can therefore be viewed as a software
+ * execution core. An {@link IEfsAgent} is registered with
+ * exactly one dispatcher. When the agent has work to do, meaning
+ * that its event queue is not empty, the agent is placed on its
+ * dispatcher's run queue. A dispatcher thread then selects the
+ * agent which processes its event queue.
+ * </p>
+ * <p>
+ * With EFS Dispatcher, the focus is on agents rather than
+ * threads. Threads are created only when a dispatcher starts,
+ * and remain an implementation detail of that dispatcher.
+ * </p>
+ * <p>
+ * Finally, EFS Dispatcher invites strict thread discipline on an
+ * application. The only threads an application should create are
+ * those in the dispatchers. The fewer threads running in an
+ * operating system, the easier it is for a thread to go on core.
+ * </p>
  * <h3>LMAX Disruptor</h3>
  * <a href="https://lmax-exchange.github.io/disruptor/user-guide/index.html" target="_blank">LMAX Disruptor</a>
  * has excellent thread and memory discipline. The following

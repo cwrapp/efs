@@ -95,13 +95,22 @@ Complete API documentation is available at: https://cwrapp.github.io/efs
 efs package javadocs explain how to use the package together with example code. You are encouraged to explore the javadoc packages in the following order:
 
 ### 1. `org.efs.dispatcher`
-Explains the dispatcher architecture and how to use it. It also compares
-the efs dispatcher with LMAX Disruptor and SEDA (Staged Event-Driven Architecture).
+`EfsDispatcher` is the heart of efs. It turns the standard
+thread-centric concurrent programming model on its head. With
+dispatcher, agents are the primary focus with threads acting as
+"software cores". Dispatcher threads simply provide cycles to
+agents for processing the agent event queue.
+
+`org.efs.dispatcher` package documentation
+Explains the dispatcher architecture, how to use it, and compares
+the efs dispatcher with java.util.concurrent, LMAX Disruptor and
+SEDA (Staged Event-Driven Architecture).
 
 **Key Topics:**
 - Virtual single-threading guarantee
 - Event delivery mechanisms
 - Performance characteristics
+- Supports strict thread creation discipline.
 
 ### 2. `org.efs.dispatcher.config`
 Explains how to configure dispatchers using [Typesafe Config](https://github.com/lightbend/config/) configuration bean classes stored in JSON file format.
@@ -183,6 +192,31 @@ have a CQEngine attribute generated for them.
 - Uses CQEngine `Query` class to retrieve events over a given interval (based on event row index or publish timestamp) and matching user query.
 - User queries _must_ use CQEngine attributes provided by `EfsFile.attribute(String)`. Failure to do so causes the query to be ineffective.
 - Currently does not persist events but goal is to do so in future releases. Consider `EfsFile` a work-in-progress.
+
+### 9. `org.efs.net`
+Provides encoding and decoding of efs events in Aeron buffers.
+`EfsEncoder` writes an event header containing its identifier and
+version, followed by the encoded event body. `EfsFragmentHandler`
+reads the header, selects the registered decoder, and forwards
+decoded events to their configured dispatch targets.
+
+Event classes declare stable, positive identifiers and versions
+with `org.efs.event.annotation.EfsEventInfo`. Applications
+implement `IEncoder` and `IDecoder` (or a combined `ICodec`) to
+define the event's wire format. `EfsOutputBuffer` and
+`EfsInputBuffer` provide sequential access to Aeron buffers, and
+the codec packages include support for common Java, numeric, and
+date/time types.
+
+An event codec generator is planned for a future release.
+
+**Key Topics:**
+- Event identifiers, versions, and wire-format compatibility
+- Implementing and registering event encoders and decoders
+- Serializing event fields in a consistent order
+- Integrating the fragment handler with Aeron subscriptions
+- Dispatching decoded events to registered efs agents
+- Handling unsupported event types and decode or dispatch failures
 
 ### efs Background
 

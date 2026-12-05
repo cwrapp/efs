@@ -5,8 +5,14 @@ org.efs.bus
 org.efs.dispatcher
 org.efs.dispatcher.config
 org.efs.event
-org.efs.event.type
+org.efs.event.annotation
+org.efs.event.layout
 org.efs.io
+org.efs.io.event
 org.efs.logging
+org.efs.net
+org.efs.net.codec
+org.efs.net.codec.number
+org.efs.net.codec.time
 org.efs.timer
 org.efs.util

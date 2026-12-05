@@ -19,9 +19,12 @@ package org.efs.io;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Random;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ThreadLocalRandom;
 import org.efs.dispatcher.IEfsAgent;
 import org.efs.io.EfsFile.AccessMode;
+import org.efs.io.event.ConnectReplyEvent;
+import org.efs.io.event.EfsResult;
 
 /**
  * Base class for publisher and retriever agents.
@@ -73,14 +76,29 @@ public abstract class AbstractTestAgent
     protected final EfsFile<TradeEvent> mTradeFile;
 
     /**
-     * Agent connect to trade file.
+     * Agent connection to trade file.
      */
     protected EfsFileConnection<TradeEvent> mTradeConnection;
+
+    /**
+     * Trade connect attempt result.
+     */
+    protected EfsResult mConnectResult;
+
+    /**
+     * Trade connect attempt text.
+     */
+    protected String mConnectText;
 
     /**
      * Test clock always updated to latest publish timestamp.
      */
     protected Clock mTestClock;
+
+    /**
+     * Used when waiting for an efs file connection.
+     */
+    private CountDownLatch mConnectSignal;
 
 //---------------------------------------------------------------
 // Member methods.
@@ -133,19 +151,44 @@ public abstract class AbstractTestAgent
 
     public final long rowCount()
     {
-        return (mTradeConnection.rowCount());
+        final EfsFileConnection<TradeEvent> connection =
+            (EfsFileConnection<TradeEvent>) mTradeConnection;
+
+        return (connection.rowCount());
     } // end of rowCount()
+
+    public final EfsResult connectResult()
+    {
+        return (mConnectResult);
+    } // end of connectResult()
+
+    public final String connectText()
+    {
+        return (mConnectText);
+    } // end of connectText()
 
     //
     // end of Get Methods.
     //-----------------------------------------------------------
 
     /**
-     * Opens connect to trade file.
+     * Returns newly opened connection to trade file.
+     * @return newly opened trade file connection.
      */
-    public void open()
+    public EfsFileConnection<TradeEvent> open()
     {
-        mTradeConnection = mTradeFile.connect(mAccessMode, this);
+        mConnectSignal = new CountDownLatch(1);
+
+        mTradeFile.connect(mAccessMode, this, this::onConnect);
+
+        try
+        {
+            mConnectSignal.await();
+        }
+        catch (InterruptedException interrupt)
+        {}
+
+        return (mTradeConnection);
     } // end of open()
 
     /**
@@ -164,4 +207,13 @@ public abstract class AbstractTestAgent
 
         return (Duration.ofNanos(nanodelta));
     } // end of generateTimeDelta()
+
+    /* package */ void onConnect(final ConnectReplyEvent<TradeEvent> reply)
+    {
+        mConnectResult = reply.result();
+        mTradeConnection = reply.connection();
+        mConnectText = reply.text();
+
+        mConnectSignal.countDown();
+    } // end of onConnect(ConnectReplyEvent)
 } // end of class AbstractTestAgent
