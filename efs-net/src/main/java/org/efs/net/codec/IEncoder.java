@@ -20,6 +20,7 @@ import org.efs.event.IEfsEvent;
 import org.efs.event.annotation.EfsEventInfo;
 import org.efs.net.EfsBuffer;
 import org.efs.net.EfsOutputBuffer;
+import org.efs.net.exception.EncodeException;
 
 /**
  * Defines interface for inserting target Java object into given

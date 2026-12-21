@@ -150,6 +150,9 @@ public final class WorkflowStep
                                    methodType);
             builder.put(key, methodHandle);
         }
+        // These exceptions should never be thrown since the
+        // above method handles are in efs activator code
+        // control.
         catch (IllegalAccessException |
                NoSuchMethodException jex)
         {
@@ -408,12 +411,15 @@ public final class WorkflowStep
                         Duration.ZERO,
                         null);
         startTime = Instant.now();
-        EfsDispatcher.dispatch(task, agentInfo.agent());
 
         // Wait only so long for the task to complete.
         try
         {
-            final boolean completedFlag =
+            final boolean completedFlag;
+
+            EfsDispatcher.dispatch(task, agentInfo.agent());
+
+            completedFlag =
                 doneSignal.await(
                     mAllowedTransitionTime.toNanos(),
                     TimeUnit.NANOSECONDS);

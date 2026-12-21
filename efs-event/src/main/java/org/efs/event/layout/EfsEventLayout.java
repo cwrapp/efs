@@ -38,6 +38,14 @@ import org.reflections.ReflectionUtils;
 
 /**
  * Contains "getter" field names for a given efs event class.
+ * <p>
+ * <strong>Note:</strong> an event layout is uniquely identified
+ * by {@link Class#getName()} only and does <em>not</em> take
+ * class loader into account. An attempt to create a second
+ * event layout for a class with the same fully-qualified name
+ * but from a different class loader results in the event layout
+ * for the original event class being returned.
+ * </p>
  *
  * @param <E> efs event class
  *
@@ -115,7 +123,7 @@ public final class EfsEventLayout<E extends IEfsEvent>
     //
 
     /**
-     * Maps event class name to its layout instance.
+     * Maps event class instance to its layout instance.
      */
     private static final ConcurrentHashMap<String, EfsEventLayout<?>> sLayouts =
         new ConcurrentHashMap<>();

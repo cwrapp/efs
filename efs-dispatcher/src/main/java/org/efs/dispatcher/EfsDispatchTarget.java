@@ -175,6 +175,8 @@ public final class EfsDispatchTarget<E extends IEfsEvent>
      * @param event dispatch this event to agent.
      * @throws NullPointerException
      * if {@code event} is {@code null}.
+     * @throws IllegalStateException
+     * if agent's event queue is full.
      */
     public void dispatch(final E event)
     {

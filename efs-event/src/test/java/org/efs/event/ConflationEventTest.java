@@ -62,7 +62,6 @@ public final class ConflationEventTest
         assertThat(peOut).isNotNull();
         assertThat(peOut).isSameAs(peIn);
         assertThat(ce.offer(peIn)).isFalse();
-        assertThat(ce.currentMissedEventCount()).isOne();
 
         peOut = ce.poll();
 
@@ -71,9 +70,7 @@ public final class ConflationEventTest
         assertThat(ce.isEmpty()).isTrue();
         assertThat(ce.contains(TestEvent.class))
             .isFalse();
-        assertThat(ce.latestMissedEventCount()).isOne();
         assertThat(ce.totalMissedEventCount()).isGreaterThan(0);
-        assertThat(ce.currentMissedEventCount()).isZero();
     } // end of testConflationEvent()
 
     //

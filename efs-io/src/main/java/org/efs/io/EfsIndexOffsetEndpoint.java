@@ -77,6 +77,9 @@ public final class EfsIndexOffsetEndpoint
     // Abstract Method Implementations.
     //
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public boolean isFuture(final long nextIndex,
                             final Instant now)

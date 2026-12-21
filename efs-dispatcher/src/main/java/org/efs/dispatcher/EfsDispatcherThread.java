@@ -462,11 +462,16 @@ public final class EfsDispatcherThread
                                final EfsAgent agent)
     {
         final long busyStart;
+        final long rawReadyTime;
+        final long readyTime;
         int eventCount = 0;
 
         mStats.updateState(DispatcherThreadState.BUSY,
                            agent.agentName());
         busyStart = System.nanoTime();
+        rawReadyTime =
+                (busyStart - agent.getAndClearReadyTimestamp());
+        readyTime = (rawReadyTime < 0L ? 0L : rawReadyTime);
 
         sLogger.trace("{}: processing agent {}.",
                       threadName,
@@ -488,12 +493,8 @@ public final class EfsDispatcherThread
         }
         finally
         {
-            final long busyStop = System.nanoTime();
-            final long rawReadyTime =
-                (busyStart - agent.getAndClearReadyTimestamp());
-            final long readyTime =
-                (rawReadyTime < 0L ? 0L : rawReadyTime);
-            final long busyTime = (busyStop - busyStart);
+            final long busyTime =
+                (System.nanoTime() - busyStart);
 
             // Agent finished with its event processing.
             mStats.updateState(DispatcherThreadState.IDLE,

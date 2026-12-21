@@ -152,10 +152,10 @@ public class PongAgent
     {
         final long timestamp = System.nanoTime();
         final PerformanceEvent pEvent = event.event();
-        final int eventIndex = pEvent.index;
+        final int eventIndex = pEvent.getIndex();
         final int deltaCount =
             mLatencyTracker.addDelta(
-                timestamp - pEvent.nanotime);
+                timestamp - pEvent.getNanotime());
 
         sLogger.debug("{}: received performance event {}, max {}.",
                       mAgentName,

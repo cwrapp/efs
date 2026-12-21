@@ -14,7 +14,7 @@
 // limitations under the License.
 //
 
-package org.efs.event;
+package org.efs.event.annotation;
 
 import java.lang.annotation.Documented;
 import java.lang.annotation.ElementType;
@@ -28,12 +28,12 @@ import java.lang.annotation.Target;
  *   <li>
  *     {@code charset}: defines {@link java.nio.charset.Charset}
  *     used to encode/decode associated {@code String} type. If
- *     not defined, then defaults to
- *     {@link java.nio.charset.Charset#defaultCharset}.
+ *     not specified, then defaults to
+ *     {@link #DEFAULT_CHARSET}.
  *   </li>
  *   <li>
  *     {@code maximumSize}: defines string field's maximum
- *     character count allowed.
+ *     character count allowed. This field is required.
  *   </li>
  * </ol>
  *
@@ -46,20 +46,25 @@ import java.lang.annotation.Target;
 public @interface EfsStringInfo
 {
     /**
-     * Returns character set name used to encode/decode
-     * {@code String} field. This name must satisfy
-     * {@link java.nio.charset.Charset#forName(String)}. Failing
-     * that then {@link java.nio.charset.Charset#defaultCharset}
-     * is used.
-     * @return character set name.
+     * Default character set
      */
-    String charset() default "(not set)";
+    public static final String DEFAULT_CHARSET = "UTF-8";
 
     /**
-     * Returns {@code String} maximum size in bytes. If string
-     * encoding exceeds this size, then encoding results in a
-     * {@code BufferOverflowException}.
-     * @return maximum string size in bytes.
+     * Returns character set name used to encode/decode
+     * {@code String} field. This name should satisfy
+     * {@link java.nio.charset.Charset#forName(String)} but this
+     * is not enforced.
+     * @return character set name.
+     */
+    String charset() default DEFAULT_CHARSET;
+
+    /**
+     * Returns {@code String} maximum allowed <em>encoded</em>
+     * size in bytes. Encoded size is based on specified
+     * character set. Value should be &gt; zero but this is not
+     * enforced.
+     * @return maximum encoded string size in bytes.
      */
     int maximumSize();
 } // end of annotation EfsStringInfo

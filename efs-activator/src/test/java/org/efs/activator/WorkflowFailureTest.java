@@ -32,6 +32,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import org.assertj.core.api.Assertions;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import org.efs.activator.event.ActivatorEvent;
 import org.efs.activator.event.ActivatorEvent.StepState;
@@ -762,34 +763,26 @@ public final class WorkflowFailureTest
             this::onActivatorEvent;
         final IEfsAgent agent = null;
 
-        try
-        {
-            mActivator.registerListener(callback, agent);
-        }
-        catch (NullPointerException nullex)
-        {
-            assertThat(nullex)
-                .hasMessage(EfsActivator.NULL_AGENT);
-        }
+        assertThatThrownBy(
+            () -> mActivator.registerListener(callback, agent))
+            .isInstanceOf(NullPointerException.class)
+            .hasMessage(EfsActivator.NULL_AGENT);
     } // end of registerNullAgent()
 
     @Test
     public void registerUnregisteredAgent()
     {
+        final String agentName = "test-agent-2003";
         final Consumer<ActivatorEvent> callback =
             this::onActivatorEvent;
         final IEfsAgent agent =
-            new ActivatorListener("test-agent-2003");
+            new ActivatorListener(agentName);
 
-        try
-        {
-            mActivator.registerListener(callback, agent);
-        }
-        catch (IllegalStateException statex)
-        {
-            assertThat(statex)
-                .hasMessage(EfsActivator.UNREGISTERED_AGENT);
-        }
+        assertThatThrownBy(
+            () -> mActivator.registerListener(callback, agent))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessage(EfsDispatcher.UNREGISTERED_AGENT,
+                        agentName);
     } // end of registerUnregisteredAgent()
 
     @Test

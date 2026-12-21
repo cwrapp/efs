@@ -16,6 +16,8 @@
 
 package org.efs.net.codec;
 
+import org.efs.net.exception.EncodeException;
+import org.efs.net.exception.DecodeException;
 import javax.annotation.concurrent.ThreadSafe;
 import org.efs.net.EfsEventHeader;
 import org.efs.net.EfsInputBuffer;

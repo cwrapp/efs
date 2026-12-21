@@ -57,6 +57,8 @@ public final class DispatchTest
         "dispatcher-pinned-";
     private static final String SPECIAL_DISPATCHER_NAME =
         "test-dispatcher-special";
+    private static final String DO_NOTHING_DISPATCHER_NAME =
+        "test-dispatcher-102";
     private static final ThreadType THREAD_TYPE =
         ThreadType.BLOCKING;
     private static final int THREAD_COUNT = 2;
@@ -114,6 +116,17 @@ public final class DispatchTest
                .dispatcher(
                    javax.swing.SwingUtilities::invokeLater)
                .eventQueueCapacity(EVENT_QUEUE_CAPACITY)
+               .maxEvents(MAX_EVENTS)
+               .build();
+
+        builder =
+            EfsDispatcher.builder(DO_NOTHING_DISPATCHER_NAME);
+        builder.threadType(THREAD_TYPE)
+               .numThreads(1)
+               .priority(Thread.MIN_PRIORITY)
+               .dispatcherType(DispatcherType.EFS)
+               .eventQueueCapacity(MAX_EVENTS)
+               .runQueueCapacity(MAX_EVENTS)
                .maxEvents(MAX_EVENTS)
                .build();
     } // end of setUpClass()
@@ -282,6 +295,29 @@ public final class DispatchTest
             .isGreaterThan(0L);
         assertThat(agentStats.toString()).isNotEmpty();
     } // end of dispatchTest()
+
+    @Test
+    @DisplayName("zero run count AgentStats")
+    public void zeroCountAgentStats()
+    {
+        final String dispatcherName = DO_NOTHING_DISPATCHER_NAME;
+        final DispatcherStats stats =
+            EfsDispatcher.performanceStats(dispatcherName);
+        final EfsDispatcher.AgentStats agentReadyStats;
+        final String text;
+
+        assertThat(stats).isNotNull();
+
+        agentReadyStats = stats.agentEventStats();
+
+        text =
+            String.format(
+                "%s %s stats:%n  No agent statistics available.%n",
+                dispatcherName,
+                agentReadyStats.statsName());
+
+        assertThat(agentReadyStats).hasToString(text);
+    } // end of zeroCountAgentStats()
 
     @Test
     @DisplayName("pinned dispatch test")

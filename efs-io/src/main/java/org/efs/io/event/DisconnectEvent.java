@@ -112,8 +112,12 @@ public final class DisconnectEvent<E extends IEfsEvent>
 //
 
     /**
-     * TODO
-     *
+     * Builds a {@link DisconnectEvent} identifying the
+     * connection that has been disconnected from an event file.
+     * <p>
+     * Set the connection and call {@link #build()} to create the
+     * event.
+     * </p>
      * @param <E> efs file connection event type.
      */
     public static final class Builder<E extends IEfsEvent>

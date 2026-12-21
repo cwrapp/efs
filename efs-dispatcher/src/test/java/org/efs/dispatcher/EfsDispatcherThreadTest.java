@@ -17,13 +17,23 @@ package org.efs.dispatcher;
 
 import java.time.Duration;
 import java.util.LinkedList;
+import java.util.List;
 import java.util.Queue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import net.sf.eBus.util.ValidationException;
+import net.openhft.affinity.AffinityLock;
+import net.openhft.affinity.AffinityStrategies;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import org.efs.dispatcher.EfsDispatcherThreadAbstract.DispatcherThreadState;
 import org.efs.dispatcher.EfsDispatcherThreadAbstract.DispatcherThreadStats;
+import org.efs.dispatcher.config.ThreadAffinityConfig;
+import org.efs.dispatcher.config.ThreadAffinityConfig.AffinityType;
 import org.efs.dispatcher.config.ThreadType;
 import org.jctools.queues.atomic.MpmcAtomicArrayQueue;
 import org.junit.jupiter.api.BeforeAll;
@@ -482,7 +492,189 @@ public class EfsDispatcherThreadTest
             .isEqualTo(dispatcherText);
     } // end of builderSpinParkThreadSuccess()
 
+    @Test
+    public void cpuStrategyAffinityUsesPreviousThreadLock()
+    {
+        final ThreadAffinityConfig initialAffinity =
+            new ThreadAffinityConfig();
+        initialAffinity.setAffinityType(AffinityType.ANY_CPU);
+
+        final ThreadAffinityConfig strategyAffinity =
+            new ThreadAffinityConfig();
+        strategyAffinity.setAffinityType(AffinityType.CPU_STRATEGIES);
+        strategyAffinity.setStrategies(
+            List.of(AffinityStrategies.ANY));
+
+        final TestDispatcherThread initialThread =
+            createAffinityTestThread("initial-affinity",
+                                     initialAffinity);
+        final TestDispatcherThread strategyThread =
+            createAffinityTestThread("strategy-affinity",
+                                     strategyAffinity);
+        AffinityLock initialLock = null;
+        AffinityLock strategyLock = null;
+
+        try
+        {
+            initialLock = initialThread.acquireAffinityLock();
+            strategyLock = strategyThread.acquireAffinityLock();
+
+            assertThat(strategyLock).isNotNull()
+                                   .isNotSameAs(initialLock);
+        }
+        finally
+        {
+            strategyThread.releaseAffinityLock(strategyLock);
+            initialThread.releaseAffinityLock(initialLock);
+        }
+    } // end of cpuStrategyAffinityUsesPreviousThreadLock()
+
+    @Test
+    public void spinYieldThreadYieldsAfterItsSpinLimit()
+        throws InterruptedException
+    {
+        final YieldTrackingQueue runQueue =
+            new YieldTrackingQueue(TEST_RUN_QUEUE_CAPACITY, 2);
+        final EfsDispatcherThread dispatcherThread =
+            EfsDispatcherThread.builder()
+                               .threadName(TEST_THREAD_NAME)
+                               .threadType(ThreadType.SPINYIELD)
+                               .priority(TEST_THREAD_PRIORITY)
+                               .maxEvents(TEST_MAX_EVENTS)
+                               .runQueue(runQueue)
+                               .spinLimit(1L)
+                               .build();
+
+        dispatcherThread.start();
+        try
+        {
+            assertThat(runQueue.awaitPolls(5, TimeUnit.SECONDS))
+                .isTrue();
+        }
+        finally
+        {
+            dispatcherThread.shutdown();
+            dispatcherThread.join(5_000L);
+        }
+
+        assertThat(dispatcherThread.isAlive()).isFalse();
+    } // end of spinYieldThreadYieldsAfterItsSpinLimit()
+
+    @Test
+    public void logAgentEventProcessingException()
+        throws InterruptedException
+    {
+        final EfsAgent agent = mock(EfsAgent.class);
+        final CountDownLatch processStarted = new CountDownLatch(1);
+        final Queue<EfsAgent> runQueue = new LinkedBlockingQueue<>();
+        final EfsDispatcherThread dispatcherThread;
+
+        when(agent.agentName()).thenReturn("throwing-agent");
+        when(agent.getAndClearReadyTimestamp()).thenReturn(0L);
+        doAnswer(
+            invocation ->
+            {
+                processStarted.countDown();
+                throw (new IllegalStateException("test failure"));
+            })
+            .when(agent)
+            .processEvents();
+        runQueue.offer(agent);
+
+        dispatcherThread =
+            EfsDispatcherThread.builder()
+                               .threadName(TEST_THREAD_NAME)
+                               .threadType(ThreadType.BLOCKING)
+                               .priority(TEST_THREAD_PRIORITY)
+                               .maxEvents(TEST_MAX_EVENTS)
+                               .runQueue(runQueue)
+                               .build();
+
+        dispatcherThread.start();
+        try
+        {
+            assertThat(processStarted.await(5, TimeUnit.SECONDS))
+                .isTrue();
+        }
+        finally
+        {
+            dispatcherThread.shutdown();
+            dispatcherThread.join(5_000L);
+        }
+
+        assertThat(dispatcherThread.isAlive()).isFalse();
+    } // end of logAgentEventProcessingException()
+
     //
     // end of JUnit Test Methods.
     //-----------------------------------------------------------
+
+    private static TestDispatcherThread createAffinityTestThread(
+        final String threadName,
+        final ThreadAffinityConfig affinity)
+    {
+        final EfsDispatcherThread.Builder builder =
+            EfsDispatcherThread.builder();
+
+        builder.threadName(threadName)
+               .threadType(ThreadType.BLOCKING)
+               .priority(TEST_THREAD_PRIORITY)
+               .affinity(affinity);
+
+        return (new TestDispatcherThread(builder));
+    } // end of createAffinityTestThread(String, ThreadAffinityConfig)
+
+    private static final class TestDispatcherThread
+        extends EfsDispatcherThreadAbstract
+    {
+        private TestDispatcherThread(
+            final EfsDispatcherThread.Builder builder)
+        {
+            super (builder);
+        } // end of TestDispatcherThread(EfsDispatcherThread.Builder)
+
+        private AffinityLock acquireAffinityLock()
+        {
+            return (setAffinity());
+        } // end of acquireAffinityLock()
+
+        private void releaseAffinityLock(final AffinityLock lock)
+        {
+            releaseAffinity(lock);
+        } // end of releaseAffinityLock(AffinityLock)
+
+        @Override
+        public void run()
+        {}
+    } // end of class TestDispatcherThread
+
+    private static final class YieldTrackingQueue
+        extends MpmcAtomicArrayQueue<EfsAgent>
+    {
+        private final CountDownLatch mPollSignal;
+
+        private YieldTrackingQueue(final int capacity,
+                                   final int requiredPolls)
+        {
+            super (capacity);
+            mPollSignal = new CountDownLatch(requiredPolls);
+        } // end of YieldTrackingQueue(int, int)
+
+        @Override
+        public EfsAgent poll()
+        {
+            final EfsAgent retval = super.poll();
+
+            mPollSignal.countDown();
+
+            return (retval);
+        } // end of poll()
+
+        private boolean awaitPolls(final long timeout,
+                                   final TimeUnit unit)
+            throws InterruptedException
+        {
+            return (mPollSignal.await(timeout, unit));
+        } // end of awaitPolls(long, TimeUnit)
+    } // end of class YieldTrackingQueue
 } // end of class EfsDispatcherThreadTest

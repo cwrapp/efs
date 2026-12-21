@@ -21,11 +21,11 @@ import com.google.common.collect.ImmutableSet;
 import com.googlecode.cqengine.query.Query;
 import jakarta.annotation.Nonnull;
 import java.time.Instant;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -399,8 +399,8 @@ public final class EfsFileConnection<E extends IEfsEvent>
     //
 
     /**
-     * Used to generate unique {@link Retrieval} identifiers
-     * unique within the JVM.
+     * Used to generate {@link Retrieval} identifiers unique
+     * within the JVM.
      */
     private static final AtomicInteger sRetrieveIds =
         new AtomicInteger();
@@ -466,7 +466,7 @@ public final class EfsFileConnection<E extends IEfsEvent>
         mEventFile = eventFile;
         mAgent = agent;
         mAccessMode = accessMode;
-        mActiveRequests = new HashMap<>();
+        mActiveRequests = new ConcurrentHashMap<>();
         mOpenFlag = new AtomicBoolean(true);
     } // end of EfsFileConnection(EfsFile, IEfsAgent, AccessMode)
 
@@ -805,6 +805,12 @@ try {
      * exceptions from this method. The method assumes the
      * dispatcher will log such errors via the file's logger.
      * </p>
+     * <p>
+     * <strong>Note:</strong> it is possible for two agents to
+     * add events exceeding a size-limited efs file and not
+     * receive an {@code IllegalStateException}. In this case
+     * those event adds will quietly fail.
+     * </p>
      *
      * <dl>
      * <dt><span style="font-size: 14px"><strong>Example</strong></span></dt>
@@ -897,20 +903,8 @@ try {
         final AddInternalEvent<E> addEvent =
             new AddInternalEvent<>(pubTime, tagscopy, event);
 
-        try
-        {
-            EfsDispatcher.dispatch(
-                mEventFile::onAdd, addEvent, mEventFile);
-        }
-        catch (IllegalStateException statex)
-        {
-            throw (
-                new IllegalStateException(
-                    String.format(
-                        DISPATCH_FAILURE,
-                        "add",
-                        mEventFile.name())));
-        }
+        EfsDispatcher.dispatch(
+            mEventFile::onAdd, addEvent, mEventFile);
 
         return (pubTime);
     } // end of add(Set<>, E)
@@ -1259,6 +1253,7 @@ subscription.doClose();
                                     @Nonnull final Consumer<EfsRow<E>> eventCB,
                                     @Nonnull final Consumer<RetrievalCompleteEvent<E>> completionCB)
     {
+        final int retrieveId;
         final EfsRetrieval<E> retval;
 
         // Validate arguments.
@@ -1279,6 +1274,7 @@ subscription.doClose();
                                query,
                                eventCB,
                                completionCB);
+        retrieveId = retval.id();
 
         sLogger.debug(
             "{}: {} retrieving events over interval {}, query {}.",
@@ -1290,14 +1286,21 @@ subscription.doClose();
         // Do actual row retrieval on dispatcher thread.
         try
         {
+            // Place retrieval in map *before* dispatching
+            // retrieve event. If an exception is thrown, then
+            // remove the retrieval from the map before throwing
+            // exception.
+            mActiveRequests.put(retrieveId, retval);
+
             EfsDispatcher.dispatch(
                 mEventFile::onRetrieve,
                 new RetrievalInternalEvent<>(retval),
                 mEventFile);
-            mActiveRequests.put(retval.id(), retval);
         }
         catch (Exception jex)
         {
+            mActiveRequests.remove(retrieveId);
+
             throw (
                 new IllegalStateException(
                     String.format(
@@ -1365,10 +1368,12 @@ subscription.doClose();
         try
         {
             final TagRetrieveInternalEvent<E> event =
-                new TagRetrieveInternalEvent<>(tag,
-                                               mAgent,
-                                               eventCB,
-                                               completionCB);
+                new TagRetrieveInternalEvent<>(
+                    tag,
+                    mEventFile.topicKey(),
+                    mAgent,
+                    eventCB,
+                    completionCB);
 
             EfsDispatcher.dispatch(
                 mEventFile::onRetrieve, event, mEventFile);
@@ -1387,11 +1392,11 @@ subscription.doClose();
     /**
      * Removes a completed retrieval from active requests list.
      * Invoked by
-     * {@link EfsRetrieval#doClose(Instant, CompletionType)} when
-     * a retrieval transitions to the completed state.
+     * {@link EfsRetrieval#doClose(Instant, CompletionType, boolean)}
+     * when a retrieval transitions to the completed state.
      * @param retrieval remove this request from active requests.
      *
-     * @see EfsRetrieval#doClose(Instant, CompletionType)
+     * @see EfsRetrieval#doClose(Instant, CompletionType, boolean)
      */
     public void retrievalComplete(final EfsRetrieval<E> retrieval)
     {
@@ -1435,34 +1440,41 @@ subscription.doClose();
 
             mActiveRequests.clear();
 
-            // Close retrievals on event file dispatcher thread.
-            EfsDispatcher.dispatch(() ->
-                    {
-                        for (EfsRetrieval<E> r : copy)
-                        {
-                            try
-                            {
-                                r.doClose(
-                                    mEventFile.instant(),
-                                    CompletionType.CONNECTION_CLOSED);
-                            }
-                            catch (Exception jex)
-                            {
-                                sLogger.warn(
-                                    "Error closing retrieval {}",
-                                    r.id(),
-                                    jex);
-                            }
-                        }
-                    },
-                mEventFile);
+            try
+            {
+                // Close retrievals on event file dispatcher
+                // thread.
+                EfsDispatcher.dispatch(
+                    () -> closeRetrievals(copy), mEventFile);
+            }
+            catch (IllegalStateException statex)
+            {
+                sLogger.warn(
+                    "Failed to dispatch retrieval close task to {} efs file; performing in-line.",
+                    mEventFile.topicKey());
 
-            // Since connections are added to the efs event
-            // file's set on the callers thread and not on the
-            // event file's dispatcher thread, remove connection
-            // on the caller's thread as well.
-            EfsDispatcher.dispatch(
-                mEventFile::onDisconnect, event, mEventFile);
+                closeRetrievals(copy);
+            }
+
+            try
+            {
+                // Since connections are added to the efs event
+                // file's set on the callers thread and not on
+                // the event file's dispatcher thread, remove
+                // connection on the caller's thread as well.
+                EfsDispatcher.dispatch(
+                    mEventFile::onDisconnect, event, mEventFile);
+            }
+            catch (IllegalStateException statex)
+            {
+                sLogger.warn(
+                    "Failed to dispatch onDisconnect task to {} efs file; performing in-line.",
+                    mEventFile.topicKey());
+
+                // efs event file crashed. EfsFile.onCrash()
+                // closes all its connections including this one.
+                // Nothing more remains to be done.
+            }
         }
     } // end of doClose()
 
@@ -1497,6 +1509,15 @@ subscription.doClose();
     private void validateState(final AccessMode mode,
                                final String format)
     {
+        // Is underlying event file open?
+        if (!mEventFile.isOpen())
+        {
+            throw (
+                new IllegalStateException(
+                    String.format("%s event file is not open",
+                                  mEventFile.name())));
+        }
+
         // Is this agent able to retrieve events from efs file?
         if (!mAccessMode.isCompatible(mode))
         {
@@ -1513,9 +1534,31 @@ subscription.doClose();
                     String.format(
                         CLOSED_CONNECTION, mEventFile.name())));
         }
-
-        // NOTE: Closing an event file results in all extant
-        // connections being closed. So if the underlying event
-        // file is closed, then this connection is closed.
     } // end of validateState(final AccessMode mode)
+
+    /**
+     * Closes all active retrieval requests as part of closing
+     * this connection.
+     * @param requests active retrieval requests at time of
+     * connection close.
+     */
+    private void closeRetrievals(final List<EfsRetrieval<E>> requests)
+    {
+        for (EfsRetrieval<E> r : requests)
+        {
+            try
+            {
+                r.doClose(mEventFile.instant(),
+                          CompletionType.CONNECTION_CLOSED,
+                          false);
+            }
+            catch (Exception jex)
+            {
+                sLogger.warn(
+                    "Error closing retrieval {}",
+                        r.id(),
+                        jex);
+            }
+        }
+    } // end of closeRetrievals(List<>)
 } // end of class EfsFileConnection

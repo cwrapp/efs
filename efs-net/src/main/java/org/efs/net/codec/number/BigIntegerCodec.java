@@ -19,9 +19,9 @@ package org.efs.net.codec.number;
 import java.math.BigInteger;
 import org.efs.net.EfsInputBuffer;
 import org.efs.net.EfsOutputBuffer;
-import org.efs.net.codec.DecodeException;
-import org.efs.net.codec.EncodeException;
 import org.efs.net.codec.ICodec;
+import org.efs.net.exception.DecodeException;
+import org.efs.net.exception.EncodeException;
 
 /**
  * Responsible for encoding, decoding {@code BigInteger}
@@ -126,17 +126,8 @@ public final class BigIntegerCodec
     @Override
     public BigInteger decode(final EfsInputBuffer buffer)
     {
-        final int size;
+        final int size = buffer.getInt();
         final BigInteger retval;
-
-        try
-        {
-            size = buffer.getInt();
-        }
-        catch (Exception jex)
-        {
-            throw (new DecodeException(DECODE_FAILED, jex));
-        }
 
         if (size < 0)
         {

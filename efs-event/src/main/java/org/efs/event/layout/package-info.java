@@ -18,6 +18,13 @@
  * Contains {@link EfsEventLayout} class which provides a
  * reflective definition of an {@link org.efs.event.IEfsEvent}
  * class. This layout is used for event encoding and decoding.
+ * <p style="background-color:#ffcccc;padding:5px;border: 2px solid darkred;">
+ * efs API assumes that all classes are loaded by the same class
+ * loader or that all {@link java.lang.Class#getName()} returns a
+ * unique name for all classes. In short, this API does
+ * <em>not</em> support multiple class loaders loading classes
+ * with the same fully-qualified name.
+  </p>
  */
 
 package org.efs.event.layout;

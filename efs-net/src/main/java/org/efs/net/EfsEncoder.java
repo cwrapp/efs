@@ -25,7 +25,7 @@ import org.efs.event.IEfsEvent;
 import org.efs.event.annotation.EfsEventInfo;
 import org.efs.logging.AsyncLoggerFactory;
 import org.efs.net.codec.EfsEventHeaderCodec;
-import org.efs.net.codec.EncodeException;
+import org.efs.net.exception.EncodeException;
 import org.efs.net.codec.IEncoder;
 import org.slf4j.Logger;
 

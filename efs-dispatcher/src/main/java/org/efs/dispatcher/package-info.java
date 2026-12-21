@@ -139,6 +139,59 @@ public final class AlgoApplication {
        // application's lifetime.</em>
     }
 }</code></pre>
+ * <h2>Agent Status Listeners</h2>
+ * <p>
+ * Use
+ * {@link org.efs.dispatcher.EfsDispatcher#addStatusListener(java.util.List, org.efs.dispatcher.EfsDispatchTarget) EfsDispatcher.addStatusListener}
+ * to monitor the registration status of one or more agents by name.
+ * Adding a listener queues an initial
+ * {@link org.efs.dispatcher.AgentStatusEvent AgentStatusEvent}
+ * for each name: its status is {@code UNKNOWN} if the agent is
+ * not registered, or {@code REGISTERED} if it is. Later
+ * registration and de-registration changes are also reported.
+ * The event is delivered to the agent in the listener's
+ * {@link org.efs.dispatcher.EfsDispatchTarget EfsDispatchTarget}.
+ * {@link org.efs.dispatcher.EfsDispatcher#removeStatusListener(java.util.List, org.efs.dispatcher.EfsDispatchTarget) EfsDispatcher.remoteStatusListener}
+ * removes that target for the specified names so future status
+ * changes are no longer reported. Status events already queued
+ * for delivery may still be processed after removal.
+ * </p>
+ * <p>
+ * The purpose of this registration status listener API is to
+ * allow agents to monitor each other's "aliveness". If a
+ * trading algo agent is dependent on a market data agent to
+ * provide the latest "ticks" and receives an
+ * {@code AgentStatusEvent} reporting the market data agent is
+ * {@link org.efs.dispatcher.AgentStatusEvent.RegistrationStatus#DEREGISTERED de-registered},
+ * the algo knows if will no longer receive market data and
+ * respond accordingly.
+ * </p>
+ * <p>
+ * Note: the algo could also use a crash task if it does not
+ * expect the market data agent to de-register but only "crash".
+ * </p>
+ * <p>
+ * Register the listener agent before creating its dispatch target.
+ * Use the same names and target to remove the listener:
+ * </p>
+ * <pre><code>import java.util.List;
+import org.efs.dispatcher.AgentStatusEvent;
+import org.efs.dispatcher.EfsDispatchTarget;
+import org.efs.dispatcher.EfsDispatcher;
+
+final List&lt;String&gt; watchedAgents =
+    List.of("PricingAgent", "ExecutionAgent");
+final EfsDispatchTarget&lt;AgentStatusEvent&gt; statusTarget =
+    new EfsDispatchTarget&lt;&gt;(this::onAgentStatus, this);
+
+EfsDispatcher.addStatusListener(watchedAgents, statusTarget);
+
+<em>// Later, when status monitoring is no longer needed:</em>
+EfsDispatcher.removeStatusListener(watchedAgents, statusTarget);
+
+private void onAgentStatus(final AgentStatusEvent event) {
+    // Inspect event.agentName() and event.registrationStatus().
+}</code></pre>
  * <h2>Under the covers</h2>
  * The following diagrams show how {@code EfsDispatcher} and
  * application agents interact. These diagrams go over an agent's

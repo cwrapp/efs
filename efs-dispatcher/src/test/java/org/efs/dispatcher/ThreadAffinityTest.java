@@ -23,6 +23,9 @@ import net.openhft.affinity.AffinityLock;
 import net.openhft.affinity.AffinityStrategies;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
 import org.efs.dispatcher.config.ThreadAffinity;
 import org.efs.dispatcher.config.ThreadAffinityConfig;
 import org.efs.dispatcher.config.ThreadAffinityConfig.AffinityType;
@@ -30,6 +33,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 
 /**
  *
@@ -206,15 +210,20 @@ public class ThreadAffinityTest
     {
         final ThreadAffinityConfig config =
             createAnyCoreAffinity(true);
+        final AffinityLock affinityLock =
+            mock(AffinityLock.class);
 
-        try
+        config.setWholeCoreFlag(true);
+
+        try (MockedStatic<AffinityLock> affinityLockFactory =
+                 mockStatic(AffinityLock.class))
         {
-            mAffinityLock = ThreadAffinity.acquireLock(config);
-        }
-        catch (Exception jex)
-        {
-            // Ignore.
-            jex.printStackTrace(System.err);
+            affinityLockFactory.when(AffinityLock::acquireCore)
+                               .thenReturn(affinityLock);
+
+            assertThat(ThreadAffinity.acquireLock(config))
+                .isSameAs(affinityLock);
+            verify(affinityLock).bind(true);
         }
     } // end of acquireLockAndBind()
 

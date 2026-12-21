@@ -224,86 +224,79 @@ public final class DispatcherRegisterTest
         final Class<?>[] interfaces =
             new Class<?>[] { IEfsAgent.class };
         final InvocationHandler handler =
-            new InvocationHandler()
+            (final Object proxy, Method method,
+             final Object[] args) ->
             {
-                @Override
-                public Object invoke(final Object proxy, Method method,
-                                     final Object[] args)
-                    throws Throwable
-                {
-                    final String mname = method.getName();
-                    final int pcount = method.getParameterCount();
-                    final Object retval;
+                final String mname = method.getName();
+                final int pcount = method.getParameterCount();
+                final Object retval;
 
-                    if (NAME_METHOD.equals(mname) &&
-                        pcount == 0)
+                if (NAME_METHOD.equals(mname) &&
+                    pcount == 0)
+                {
+                    retval = agentName;
+                }
+                else if (EQUALS_METHOD.equals(mname) &&
+                         pcount == 1)
+                {
+                    retval = (proxy == args[0]);
+                }
+                else if (HASH_METHOD.equals(mname) &&
+                         pcount == 0)
+                {
+                    retval = System.identityHashCode(proxy);
+                }
+                else if (TO_STRING_METHOD.equals(mname) &&
+                         pcount == 0)
+                {
+                    retval = "ProxyIEfsAgent[" + agentName + "]";
+                }
+                // For all other methods return a reasonable
+                // default value.
+                else
+                {
+                    final Class<?> rt = method.getReturnType();
+
+                    if (!rt.isPrimitive())
                     {
-                        retval = agentName;
+                        retval = null;
                     }
-                    else if (EQUALS_METHOD.equals(mname) &&
-                             pcount == 1)
+                    else if (rt == boolean.class)
                     {
-                        retval = (proxy == args[0]);
+                        retval = false;
                     }
-                    else if (HASH_METHOD.equals(mname) &&
-                             pcount == 0)
+                    else if (rt == byte.class)
                     {
-                        retval = System.identityHashCode(proxy);
+                        retval = (byte) 0;
                     }
-                    else if (TO_STRING_METHOD.equals(mname) &&
-                             pcount == 0)
+                    else if (rt == short.class)
                     {
-                        retval =
-                            "ProxyIEfsAgent[" + agentName + "]";
+                        retval = (short) 0;
                     }
-                    // For all other methods return a reasonable
-                    // default value.
+                    else if (rt == int.class)
+                    {
+                        retval = 0;
+                    }
+                    else if (rt == long.class)
+                    {
+                        retval = 0L;
+                    }
+                    else if (rt == float.class)
+                    {
+                        retval = 0f;
+                    }
+                    else if (rt == double.class)
+                    {
+                        retval = 0d;
+                    }
+                    // That leaves char.
                     else
                     {
-                        final Class<?> rt =
-                            method.getReturnType();
-
-                        if (!rt.isPrimitive())
-                        {
-                            retval = null;
-                        }
-                        else if (rt == boolean.class)
-                        {
-                            retval = false;
-                        }
-                        else if (rt == byte.class)
-                        {
-                            retval = (byte) 0;
-                        }
-                        else if (rt == short.class)
-                        {
-                            retval = (short) 0;
-                        }
-                        else if (rt == int.class)
-                        {
-                            retval = 0;
-                        }
-                        else if (rt == long.class)
-                        {
-                            retval = 0L;
-                        }
-                        else if (rt == float.class)
-                        {
-                            retval = 0f;
-                        }
-                        else if (rt == double.class)
-                        {
-                            retval = 0d;
-                        }
-                        // That leaves char.
-                        else
-                        {
-                            retval = '\0';
-                        }
+                        retval = '\0';
                     }
-
-                    return (retval);
                 }
+
+                return (retval);
             };
 
         return (
@@ -318,79 +311,73 @@ public final class DispatcherRegisterTest
         final Class<?>[] interfaces =
             new Class<?>[] { IEfsEvent.class };
         final InvocationHandler handler =
-            new InvocationHandler()
+            (final Object proxy,
+             final Method method,
+             final Object[] args) ->
             {
-                @Override
-                public Object invoke(final Object proxy,
-                                     final Method method,
-                                     final Object[] args)
-                    throws Throwable
-                {
-                    final String mname = method.getName();
-                    final int pcount = method.getParameterCount();
-                    final Object retval;
+                final String mname = method.getName();
+                final int pcount = method.getParameterCount();
+                final Object retval;
 
-                    if (EQUALS_METHOD.equals(mname) &&
-                        pcount == 1)
+                if (EQUALS_METHOD.equals(mname) &&
+                    pcount == 1)
+                {
+                    retval = args[0];
+                }
+                else if (HASH_METHOD.equals(mname) &&
+                         pcount == 0)
+                {
+                    retval = System.identityHashCode(proxy);
+                }
+                else if (TO_STRING_METHOD.equals(mname) &&
+                         pcount == 0)
+                {
+                    retval = "ProxyIEfsEvent";
+                }
+                else
+                {
+                    final Class<?> rt = method.getReturnType();
+
+                    if (!rt.isPrimitive())
                     {
-                        retval = args[0];
+                        retval = null;
                     }
-                    else if (HASH_METHOD.equals(mname) &&
-                             pcount == 0)
+                    else if (rt == boolean.class)
                     {
-                        retval = System.identityHashCode(proxy);
+                        retval = false;
                     }
-                    else if (TO_STRING_METHOD.equals(mname) &&
-                             pcount == 0)
+                    else if (rt == byte.class)
                     {
-                        retval = "ProxyIEfsEvent";
+                        retval = (byte) 0;
                     }
+                    else if (rt == short.class)
+                    {
+                        retval = (short) 0;
+                    }
+                    else if (rt == int.class)
+                    {
+                        retval = 0;
+                    }
+                    else if (rt == long.class)
+                    {
+                        retval = 0L;
+                    }
+                    else if (rt == float.class)
+                    {
+                        retval = 0f;
+                    }
+                    else if (rt == double.class)
+                    {
+                        retval = 0d;
+                    }
+                    // That leaves char.
                     else
                     {
-                        final Class<?> rt =
-                            method.getReturnType();
-
-                        if (!rt.isPrimitive())
-                        {
-                            retval = null;
-                        }
-                        else if (rt == boolean.class)
-                        {
-                            retval = false;
-                        }
-                        else if (rt == byte.class)
-                        {
-                            retval = (byte) 0;
-                        }
-                        else if (rt == short.class)
-                        {
-                            retval = (short) 0;
-                        }
-                        else if (rt == int.class)
-                        {
-                            retval = 0;
-                        }
-                        else if (rt == long.class)
-                        {
-                            retval = 0L;
-                        }
-                        else if (rt == float.class)
-                        {
-                            retval = 0f;
-                        }
-                        else if (rt == double.class)
-                        {
-                            retval = 0d;
-                        }
-                        // That leaves char.
-                        else
-                        {
-                            retval = '\0';
-                        }
+                        retval = '\0';
                     }
-
-                    return (retval);
                 }
+
+                return (retval);
             };
 
         return (

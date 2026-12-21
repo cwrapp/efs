@@ -17,6 +17,8 @@
 package org.efs.net.codec;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import org.efs.net.exception.DecodeException;
+import org.efs.net.exception.EncodeException;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -88,6 +90,28 @@ public final class ExceptionTest
         assertThat(nullex.field()).isSameAs(field);
         assertThat(nullex).hasMessage(text);
     } // end of nullFieldExceptionTest()
+
+    @Test
+    public void extractOutOfBoundsTest()
+    {
+        final int initialOffset = 24;
+        final int extractLength = 32;
+        final int offsetLimit = 48;
+        final DecodeException.ExtractOutOfBounds decodex =
+            new DecodeException.ExtractOutOfBounds(
+                initialOffset, extractLength, offsetLimit);
+
+        assertThat(decodex.initialOffset())
+            .isEqualTo(initialOffset);
+        assertThat(decodex.extractLength())
+            .isEqualTo(extractLength);
+        assertThat(decodex.offsetLimit())
+            .isEqualTo(offsetLimit);
+        assertThat(decodex)
+            .hasMessage(DecodeException.EXTRACT_OOB,
+                        (initialOffset + extractLength),
+                        offsetLimit);
+    } // end of extractOutOfBoundsTest()
 
     //
     // end of JUnit Tests.

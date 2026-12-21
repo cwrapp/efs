@@ -1,4 +1,4 @@
-A high-performance event-processing framework for Java 21 that guarantees virtual single-threaded access to agents, reducing synchronization overhead while supporting low-latency, reliable event persistence and delivery.
+A high-performance event-processing framework for Java 21 that guarantees virtual single-threaded access to agents, reducing synchronization overhead while supporting low-latency event delivery and access to historic and live event streams. Durable event persistence is not yet available.
 
 ## Table of Contents
 
@@ -42,8 +42,9 @@ after activation has completed.
   only one thread at any given moment, reducing synchronization overhead.
 - **Low-Latency Event Delivery**: Optimized for high-performance
   event processing.
-- **Event Persistence**: Supports historic, live, and combined
-  event streams.
+- **Event History and Delivery**: Supports historic, live, and
+  combined event streams. Durable event persistence is planned
+  but is not available in 0.8.1.
 - **Java 21 Native**: Built for modern Java and its latest
   language features.
 - **Async Logging**: Integrated asynchronous logging via `EfsDispatcher`
@@ -66,25 +67,67 @@ The project uses a BOM (Bill of Materials) for dependency
 management, making it easy to pull in the required components:
 
 ```xml
-<dependency>
-    <groupId>io.github.cwrapp</groupId>
-    <artifactId>efs-bom</artifactId>
-    <version>0.7.4</version>
-    <type>pom</type>
-    <scope>import</scope>
-</dependency>
+<dependencyManagement>
+    <dependencies>
+        <dependency>
+            <groupId>io.github.cwrapp</groupId>
+            <artifactId>efs-bom</artifactId>
+            <version>0.8.1</version>
+            <type>pom</type>
+            <scope>import</scope>
+        </dependency>
+    </dependencies>
+</dependencyManagement>
+
+<dependencies>
+    <dependency>
+        <groupId>io.github.cwrapp</groupId>
+        <artifactId>efs-dispatcher</artifactId>
+    </dependency>
+</dependencies>
 ```
+
+Importing the BOM manages module versions; it does not add efs modules to your
+application. Add each module you use as a dependency, as shown above.
 
 ### Basic Example
 
-For a more complete introduction, explore the Javadoc packages in the order
-listed in the [Learning efs](#learning-efs) section, beginning with
+Build a dispatcher, then register an application-defined `IEfsAgent` with its
+name:
+
+```java
+import org.efs.dispatcher.EfsDispatcher;
+import org.efs.dispatcher.IEfsAgent;
+
+EfsDispatcher.builder("Orders").build();
+
+IEfsAgent orders = new OrderAgent(); // Your IEfsAgent implementation
+EfsDispatcher.register(orders, "Orders");
+```
+
+Building starts the dispatcher threads. Dispatchers run for the application's
+lifetime and cannot currently be shut down through the API. For a fuller
+introduction, see the [Learning efs](#learning-efs) section, beginning with
 `org.efs.dispatcher`.
 
 ### Release Notes
 
-Please see [NEWS.md](https://github.com/cwrapp/efs/blob/main/NEWS.md)
-in this directory for detailed release notes and changelog.
+See [NEWS.md](NEWS.md) for detailed release notes and the changelog.
+
+### 0.8.1 Highlights and Compatibility
+
+- Dispatcher registration status listeners support monitoring and
+  cleanup when an agent's event queue overflows. The dispatcher also
+  retries scheduling ready agents that could not be placed on a run queue.
+- Networking adds `ListCodec`, configurable list and array size limits,
+  checked input-buffer bounds, and broader `ClassCodec` support.
+- Update imports for `EfsCollectionInfo` and `EfsStringInfo`, now in
+  `org.efs.event.annotation`, and for `EncodeException` and `DecodeException`,
+  now in `org.efs.net.exception`. `EfsFile.Builder.fileExhaust` now accepts an
+  `EfsDispatchTarget`; use `ConflationEvent.totalMissedEventCount()` instead
+  of the removed per-poll missed-count accessors.
+- `ClassCodec`'s encoded representation changed in 0.8.1. Keep the encoder
+  and decoder versions aligned when exchanging values encoded by `ClassCodec`.
 
 ### API Documentation
 
@@ -109,6 +152,8 @@ SEDA (Staged Event-Driven Architecture).
 **Key Topics:**
 - Virtual single-threading guarantee
 - Event delivery mechanisms
+- Agent registration status monitoring
+- Recovery when agents cannot be scheduled
 - Performance characteristics
 - Supports strict thread creation discipline.
 
@@ -191,7 +236,8 @@ have a CQEngine attribute generated for them.
 - Stores events for a given event class and topic.
 - Uses CQEngine `Query` class to retrieve events over a given interval (based on event row index or publish timestamp) and matching user query.
 - User queries _must_ use CQEngine attributes provided by `EfsFile.attribute(String)`. Failure to do so causes the query to be ineffective.
-- Currently does not persist events but goal is to do so in future releases. Consider `EfsFile` a work-in-progress.
+- Events are held in memory; durable persistence is planned for a future release. Consider `EfsFile` a work-in-progress.
+- Retrieval completion status when dispatching rows fails.
 
 ### 9. `org.efs.net`
 Provides encoding and decoding of efs events in Aeron buffers.
@@ -214,6 +260,9 @@ An event codec generator is planned for a future release.
 - Event identifiers, versions, and wire-format compatibility
 - Implementing and registering event encoders and decoders
 - Serializing event fields in a consistent order
+- Encoding lists and configuring list and array size limits
+- Class loading and primitive or array types in `ClassCodec`
+- Checked decode bounds failures
 - Integrating the fragment handler with Aeron subscriptions
 - Dispatching decoded events to registered efs agents
 - Handling unsupported event types and decode or dispatch failures

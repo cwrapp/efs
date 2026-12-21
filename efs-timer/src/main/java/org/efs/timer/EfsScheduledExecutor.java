@@ -444,6 +444,7 @@ public final class EfsScheduledExecutor
         retval = mExecutor.schedule(task,
                                     nanosDelay,
                                     TimeUnit.NANOSECONDS);
+        task.scheduleFuture(retval);
 
         return (retval);
     } // end of schedule(...)
@@ -598,6 +599,7 @@ public final class EfsScheduledExecutor
                                           nanosInitDelay,
                                           nanosPeriod,
                                           TimeUnit.NANOSECONDS);
+        task.scheduleFuture(retval);
 
         return (retval);
     } // end of scheduleAtFixedRate(...)
@@ -752,6 +754,7 @@ public final class EfsScheduledExecutor
                 nanosInitDelay,
                 nanosDelay,
                 TimeUnit.NANOSECONDS);
+        task.scheduleFuture(retval);
 
         return (retval);
     } // end of scheduleWithFixedDelay(...)
@@ -806,9 +809,23 @@ public final class EfsScheduledExecutor
          */
         private final IEfsAgent mAgent;
 
-//-----------------------------------------------------------
-// Member methods.
-//
+        /**
+         * Task is associated with this scheduled future. This
+         * data member is not {@code final} since this timer task
+         * is used to create the scheduled future. Therefore the
+         * task is created first, then the scheduled future, and
+         * then the scheduled future is passed to the task.
+         * <p>
+         * If the timer event dispatch fails, then scheduled
+         * future is canceled.
+         * </p>
+         */
+        private ScheduledFuture<?> mFuture;
+
+    //-----------------------------------------------------------
+    // Member methods.
+    //
+
         //-------------------------------------------------------
         // Constructors.
         //
@@ -843,7 +860,9 @@ public final class EfsScheduledExecutor
         //
 
         /**
-         * Dispatches a timer event to agent and callback.
+         * Dispatches a timer event to agent and callback. If
+         * timer event dispatch fails, then timer future is
+         * canceled.
          */
         @Override
         public void run()
@@ -852,12 +871,39 @@ public final class EfsScheduledExecutor
                 new EfsTimerEvent(
                     mTimerName, mDatum, System.nanoTime());
 
-            EfsDispatcher.dispatch(
-                mCallback, timerEvent, mAgent);
+            try
+            {
+                EfsDispatcher.dispatch(
+                    mCallback, timerEvent, mAgent);
+            }
+            catch (IllegalStateException statex)
+            {
+                // Since we are canceling from within the timer
+                // task run method, we do not want to be
+                // interrupted when canceling.
+                mFuture.cancel(false);
+            }
         } // end of run()
 
         //
         // end of Runnable Interface Implementation.
+        //-------------------------------------------------------
+
+        //-------------------------------------------------------
+        // Set Methods.
+        //
+
+        /**
+         * Sets scheduled future to given value.
+         * @param future scheduled future.
+         */
+        private void scheduleFuture(final ScheduledFuture<?> future)
+        {
+            mFuture = future;
+        } // end of scheduleFuture(ScheduledFuture)
+
+        //
+        // end of Set Methods.
         //-------------------------------------------------------
     } // end of class EfsTimerTask
 } // end of class EfsScheduledExecutor

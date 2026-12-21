@@ -85,6 +85,14 @@ import org.slf4j.LoggerFactory;
     private final AtomicBoolean mOnRunQueue;
 
     /**
+     * If {@code true}, this agent has events to process but
+     * failed to be placed on run queue due to the queue being
+     * full. {@code EfsDispatcher} will periodically check for
+     * these agents and attempt to dispatch them.
+     */
+    private final AtomicBoolean mWaitingOnRunQueue;
+
+    /**
      * Marks time this {@code EfsAgent} either:
      * <ul>
      *   <li>
@@ -118,6 +126,7 @@ import org.slf4j.LoggerFactory;
         super (builder);
 
         mOnRunQueue = new AtomicBoolean();
+        mWaitingOnRunQueue = new AtomicBoolean();
         mReadyTimestamp = new AtomicLong();
     } // end of EfsAgent(Builder)
 
@@ -130,66 +139,15 @@ import org.slf4j.LoggerFactory;
     //
 
     /**
-     * Process either all enqueued events or until either
-     * agent is no longer registered or {@link #mMaxEvents} limit
-     * is reached. Returns number of processed events. If agent
-     * de-registers while leaving enqueued events, event queue
-     * is cleared prior to returning.
-     * @return processed event count.
+     * Returns current run queue wait flag setting after setting
+     * flag to {@code false}.
+     * @return get-and-set run queue wait flag to {@code false}.
      */
     @Override
-    /* package */ int processEvents()
+    /* package */ boolean getAndClearRunQueueWaitFlag()
     {
-        int eventsRemaining = mMaxEvents;
-        Runnable task;
-        long runTime = 0L;
-        long startTime;
-        long timeUsed;
-        int retval = 0;
-
-        runState(RunState.RUNNING);
-
-        // Continue processing this agent until the
-        // agent is either:
-        // + no longer registered,
-        // + reached maximum event limit, or
-        // + runs out of event.
-        while (mIsRegistered &&
-               eventsRemaining > 0 &&
-               (task = mEvents.poll()) != null)
-        {
-            // Yes, there is an event to deliver.
-            // So, deliver it from all evil.
-            // forwardEvent catches any agent-thrown exceptions,
-            // so a try-catch block is not needed here.
-            ++retval;
-            mQueueSize.decrement();
-            startTime = System.nanoTime();
-            task.run();
-            timeUsed = (System.nanoTime() - startTime);
-            --eventsRemaining;
-            runTime += timeUsed;
-        }
-
-        updateRunStats(runTime);
-
-        // Is this agent now de-registered?
-        if (!mIsRegistered)
-        {
-            // Yes. Remove any events still on its event queue.
-            mEvents.clear();
-            mQueueSize.reset();
-        }
-
-        // Mark this agent as idle and then attempt to put it
-        // back on the run queue.
-        runState(RunState.IDLE);
-        mOnRunQueue.set(false);
-
-        postToRunQueue();
-
-        return (retval);
-    } // end of processEvents()
+        return (mWaitingOnRunQueue.getAndSet(false));
+    } // end of getAndClearRunQueueWaitFlag()
 
     //
     // end of Abstract Method Implementations.
@@ -240,6 +198,7 @@ import org.slf4j.LoggerFactory;
         // If we reach here, that means task was successfully
         // posted to the event queue and event queue size
         // incremented. Clear to post this agent to run queue.
+        mWaitingOnRunQueue.set(false);
         postToRunQueue();
     } // end of dispatch(Runnable)
 
@@ -276,6 +235,65 @@ import org.slf4j.LoggerFactory;
     } // end of builder()
 
     /**
+     * Process either all enqueued events or until either
+     * agent is no longer registered or {@link #mMaxEvents} limit
+     * is reached. Returns number of processed events. If agent
+     * de-registers while leaving enqueued events, event queue
+     * is cleared prior to returning.
+     * @return processed event count.
+     */
+    /* package */ int processEvents()
+    {
+        int eventsRemaining = mMaxEvents;
+        Runnable task;
+        final long startTime = System.nanoTime();
+        int retval = 0;
+        final boolean crashed = (runState() == RunState.CRASHED);
+
+        runState(RunState.RUNNING);
+
+        // Continue processing this agent until the
+        // agent is either:
+        // + no longer registered,
+        // + reached maximum event limit, or
+        // + runs out of event.
+        while (mIsRegistered &&
+               eventsRemaining > 0 &&
+               (task = mEvents.poll()) != null)
+        {
+            // Yes, there is an event to deliver.
+            // So, deliver it from all evil.
+            // forwardEvent catches any agent-thrown exceptions,
+            // so a try-catch block is not needed here.
+            ++retval;
+            mQueueSize.decrement();
+            task.run();
+            --eventsRemaining;
+        }
+
+        updateRunStats(System.nanoTime() - startTime);
+
+        // Is this agent now de-registered?
+        if (!mIsRegistered)
+        {
+            // Yes. Remove any events still on its event queue.
+            mEvents.clear();
+            mQueueSize.reset();
+        }
+
+        // Mark this agent as idle and then attempt to put it
+        // back on the run queue.
+        // Maintain crash state.
+        runState(crashed ? RunState.CRASHED : RunState.IDLE);
+        mOnRunQueue.set(false);
+        mWaitingOnRunQueue.set(false);
+
+        postToRunQueue();
+
+        return (retval);
+    } // end of processEvents()
+
+    /**
      * Posts this agent to dispatcher run queue if:
      * <ul>
      *   <li>
@@ -291,6 +309,10 @@ import org.slf4j.LoggerFactory;
      */
     /* package */ void postToRunQueue()
     {
+        // This agent is no longer waiting to be posted to
+        // run queue.
+        mWaitingOnRunQueue.set(false);
+
         // Is this agent still registered?
         // Does it have events to deliver?
         // Is this agent currently on the run queue or running?
@@ -318,14 +340,15 @@ import org.slf4j.LoggerFactory;
             catch (Exception jex)
             {
                 // Dispatcher run queue is full so agent is not
-                // on the run queue. Make note of this.
-                // The only way this is corrected is when another
-                // event is posted to agent.
+                // on the run queue. Mark the agent as waiting
+                // to be placed on run queue. Dispatcher will
+                // try to enqueue this agent later.
                 mOnRunQueue.set(false);
+                mWaitingOnRunQueue.set(true);
                 mMissedDispatchCount.increment();
 
                 sLogger.warn(
-                    "{}: failed to post this agent to {} dispatcher due to run queue overflow.",
+                    "{}: failed to post this agent to {} dispatcher due to run queue overflow; will attempt to dispatch later",
                     mAgent.name(),
                     mDispatcher.name(),
                     jex);

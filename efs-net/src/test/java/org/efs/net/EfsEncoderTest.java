@@ -21,7 +21,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import org.efs.event.IEfsEvent;
 import org.efs.event.annotation.EfsEventInfo;
-import org.efs.net.codec.EncodeException;
+import org.efs.net.exception.EncodeException;
 import org.efs.net.codec.IEncoder;
 import org.junit.jupiter.api.Test;
 

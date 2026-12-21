@@ -202,7 +202,8 @@ public final class PongRouter
      */
     private EfsDispatchTarget<EfsEnvelope<PerformanceEvent>> doRouting(final EfsEnvelope<PerformanceEvent> event)
     {
-        final int index = ((event.event()).index % mChildCount);
+        final int index =
+            ((event.event()).getIndex() % mChildCount);
 
         return (mTargets.get(index));
     } // end of doRouting(PerformanceEvent)
@@ -267,7 +268,7 @@ public final class PongRouter
         // Is pong topic up?
         if (mPongFlag)
         {
-            final int eventIndex = event.index;
+            final int eventIndex = event.getIndex();
 
             // Yes. Echo performance event back to pinger.
             sLogger.debug("{}: echoing performance event {}.",

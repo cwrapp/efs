@@ -22,10 +22,10 @@ import java.util.function.Consumer;
 import javax.annotation.concurrent.Immutable;
 import org.efs.dispatcher.EfsDispatcher;
 import org.efs.dispatcher.IEfsAgent;
+import org.efs.event.EfsTopicKey;
 import org.efs.event.IEfsEvent;
 import org.efs.io.EfsFile;
 import org.efs.io.EfsRow;
-import org.efs.io.event.RetrievalCompleteEvent;
 import org.efs.io.event.RetrievalCompleteEvent.CompletionType;
 import org.efs.logging.AsyncLoggerFactory;
 import org.slf4j.Logger;
@@ -68,6 +68,11 @@ public final class TagRetrieveInternalEvent<E extends IEfsEvent>
     private final int mTag;
 
     /**
+     * Event file topic key.
+     */
+    private final EfsTopicKey<E> mTopicKey;
+
+    /**
      * Dispatch retrieved rows to this agent.
      */
     @Nonnull
@@ -97,17 +102,20 @@ public final class TagRetrieveInternalEvent<E extends IEfsEvent>
     /**
      * Creates a new tag retrieval request.
      * @param tag retrieve efs event rows with this tag.
+     * @param topicKey efs event file topic key.
      * @param agent efs agent requesting retrieval.
      * @param eventCB forward retrieved events to this callback.
      * @param completionCB report retrieval completion on this
      * callback.
      */
     public TagRetrieveInternalEvent(final int tag,
+                                    final EfsTopicKey<E> topicKey,
                                     final IEfsAgent agent,
                                     final Consumer<EfsRow<E>> eventCB,
                                     final Consumer<RetrievalCompleteEvent<E>> completionCB)
     {
         mTag = tag;
+        mTopicKey = topicKey;
         mAgent = agent;
         mEventCB = eventCB;
         mCompletionCB = completionCB;
@@ -131,6 +139,15 @@ public final class TagRetrieveInternalEvent<E extends IEfsEvent>
     } // end of tag()
 
     /**
+     * Returns efs event file topic key.
+     * @return efs event file topic key.
+     */
+    public EfsTopicKey<E> topicKey()
+    {
+        return (mTopicKey);
+    } // end of topicKey()
+
+    /**
      * Returns agent retrieving rows.
      * @return retrieving agent.
      */
@@ -144,22 +161,36 @@ public final class TagRetrieveInternalEvent<E extends IEfsEvent>
     //-----------------------------------------------------------
 
     /**
-     * Posts matched row to agent using event callback. Logs a
-     * warning if attempt to dispatch the row fails.
+     * Returns {@code true} if row is successfully posted to
+     * agent, {@code false} otherwise.
      * @param row dispatch this event row to agent.
+     * @return {@code true} if row successfully posted to
+     * agent.
      */
-    public void postRow(final EfsRow<E> row)
+    public boolean postRow(final EfsRow<E> row)
     {
+        boolean retcode = true;
+
         try
         {
             EfsDispatcher.dispatch(mEventCB, row, mAgent);
         }
         catch (Exception jex)
         {
+            // Row posting failure means that target agent's
+            // event queue is full, therefore there is no
+            // reason to continue posting rows to the agent.
             sLogger.warn(
-                "Failed to dispatch event row to agent {}",
-                mAgent.name());
+                "{}: attempt to post row {} to agent {} failed; event queue full; retrieval terminated.",
+                mTopicKey,
+                row,
+                mAgent.name(),
+                jex);
+
+            retcode = false;
         }
+
+        return (retcode);
     } // end of postRow(EfsRow)
 
     /**

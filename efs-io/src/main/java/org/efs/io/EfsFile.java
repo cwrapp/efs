@@ -20,7 +20,6 @@ import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Strings;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
-import com.google.errorprone.annotations.ThreadSafe;
 import com.googlecode.cqengine.ConcurrentIndexedCollection;
 import com.googlecode.cqengine.IndexedCollection;
 import com.googlecode.cqengine.attribute.Attribute;
@@ -54,17 +53,15 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.SortedSet;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Future;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import javax.annotation.concurrent.ThreadSafe;
 import net.sf.eBus.util.ValidationException;
 import net.sf.eBus.util.Validator;
+import org.efs.dispatcher.EfsDispatchTarget;
 import org.efs.dispatcher.EfsDispatcher;
 import org.efs.dispatcher.IEfsAgent;
 import org.efs.event.EfsTopicKey;
@@ -201,7 +198,7 @@ import org.slf4j.Logger;
  * A newly added row may also be forwarded to a persistence
  * pipeline by configuring an exhaust callback and an agent which
  * receive those rows. This is done via
- * {@link Builder#fileExhaust(Consumer, IEfsAgent)} and is
+ * {@link Builder#fileExhaust(EfsDispatchTarget)} and is
  * designed for use cases where each appended {@link EfsRow} must
  * be written to a durable store or an external sink. The file's
  * dispatcher thread invokes the configured exhaust path after the
@@ -485,6 +482,38 @@ public final class EfsFile<E extends IEfsEvent>
         FIFO_ON_LIMIT_REACHED
     } // end of enum SizePolicy
 
+    /**
+     * Tracks efs event file state from opening to closed.
+     */
+    public enum FileState
+    {
+        /**
+         * In the process of opening efs event file.
+         */
+        OPENING,
+
+        /**
+         * efs event file successfully opened and ready for
+         * connections.
+         */
+        OPENED,
+
+        /**
+         * In the process of closing efs event file.
+         */
+        CLOSING,
+
+        /**
+         * efs event file is closed and may no longer be used.
+         */
+        CLOSED,
+
+        /**
+         * efs event file failed to open and may not be used.
+         */
+        FAILED
+    } // end of enum FileState
+
 //---------------------------------------------------------------
 // Member data.
 //
@@ -599,7 +628,7 @@ public final class EfsFile<E extends IEfsEvent>
      * Attempting to connect to event file when closed results in
      * an {@code IllegalArgumentException} with message {@value}.
      */
-    public static final String CLOSED_FILE = "\"%s\" is closed";
+    public static final String NOT_OPEN_FILE = "\"%s\" not open";
 
     /**
      * A {@code null} connect mode results in a
@@ -653,6 +682,13 @@ public final class EfsFile<E extends IEfsEvent>
         "limit <= zero";
 
     /**
+     * Attempt to set efs file listener to {@code null} results
+     * in an {@code NullPointerException} with message {@value}.
+     */
+    public static final String NULL_LISTENER =
+        "listener is null";
+
+    /**
      * Attempt to set table initializer to {@code null} results
      * in an {@code NullPointerException} with message {@value}.
      */
@@ -660,20 +696,12 @@ public final class EfsFile<E extends IEfsEvent>
         "initializer is null";
 
     /**
-     * Attempt to set table exhaust callback to {@code null}
+     * Attempt to set table exhaust target to {@code null}
      * results in an {@code NullPointerException} with message
      * {@value}.
      */
-    public static final String NULL_EXHAUST_CB =
-        "exhaustCB is null";
-
-    /**
-     * Attempt to set table exhaust agent to {@code null}
-     * results in an {@code NullPointerException} with message
-     * {@value}.
-     */
-    public static final String NULL_EXHAUST_AGENT =
-        "exhaustAgent is null";
+    public static final String NULL_EXHAUST_TARGET =
+        "exhaustTarget is null";
 
     /**
      * Attempt to create an efs event file connection which
@@ -712,6 +740,15 @@ public final class EfsFile<E extends IEfsEvent>
     public static final String INVALID_SIZE_LIMIT =
         "size limit < zero";
 
+    /**
+     * If user-provided {@code EfsFile} initializer throws any
+     * exception, that exception is wrapped in a
+     * {@code EfsFileInitializationException} with reason
+     * {@value}.
+     */
+    public static final String INITIALIZER_EXCEPTION =
+        "user initializer exception";
+
     //-----------------------------------------------------------
     // Statics.
     //
@@ -720,7 +757,7 @@ public final class EfsFile<E extends IEfsEvent>
      * Maps unique topic keys to their associated efs file.
      */
     private static final Map<EfsTopicKey<?>, EfsFile<?>> sFiles =
-        new ConcurrentHashMap<>();
+        new HashMap<>();
 
     /**
      * Default system clock used by efs file instances.
@@ -748,6 +785,18 @@ public final class EfsFile<E extends IEfsEvent>
      * Generated from {@link EfsTopicKey#toString()}.
      */
     private final String mFileName;
+
+    /**
+     * Current state of this efs event file.
+     */
+    private final AtomicReference<FileState> mState;
+
+    /**
+     * If {@link #mState} is set to {@link FileState#FAILED},
+     * then store exception causing this failure here.
+     */
+    @Nullable
+    private RuntimeException mFailedException;
 
     /**
      * Event field names in sorted order.
@@ -786,12 +835,6 @@ public final class EfsFile<E extends IEfsEvent>
      * {@link #DEFAULT_CONNECTION_POLICY}.
      */
     private final IConnectionPolicy mConnectionPolicy;
-
-    /**
-     * Set to {@code true} if this event file is open and
-     * {@code false} if not. Initialized to {@code true}
-     */
-    private final AtomicBoolean mOpenFlag;
 
     /**
      * Table indexed by row index.
@@ -865,13 +908,7 @@ public final class EfsFile<E extends IEfsEvent>
      * memory.
      */
     @Nullable
-    private final Consumer<EfsRow<E>> mExhaustCB;
-
-    /**
-     * Agent associated with {@link #mExhaustCB}.
-     */
-    @Nullable
-    private final IEfsAgent mExhaustAgent;
+    private final EfsDispatchTarget<EfsRow<E>> mExhaustTarget;
 
     /**
      * Method used to forward row to exhaust agent.
@@ -918,20 +955,19 @@ public final class EfsFile<E extends IEfsEvent>
     {
         mTopicKey = builder.mTopicKey;
         mFileName = mTopicKey.toString();
+        mState = new AtomicReference<>(FileState.CLOSED);
         mSize = builder.mSize;
         mSizePolicy = builder.mSizePolicy;
         mSizeLimit = builder.mSizeLimit;
         mFields = builder.mFields;
         mAttributes = builder.mAttributes;
         mConnectionPolicy = builder.mConnectionPolicy;
-        mOpenFlag = new AtomicBoolean(true);
         mTable = builder.mTable;
         mConnections = new ArrayList<>();
         mActiveRequests = new HashMap<>();
         mClock = new AtomicReference<>(builder.mClock);
-        mExhaustCB = builder.mExhaustCB;
-        mExhaustAgent = builder.mExhaustAgent;
-        mForwardExhaust = (mExhaustAgent == null ?
+        mExhaustTarget = builder.mExhaustTarget;
+        mForwardExhaust = (mExhaustTarget == null ?
                            this::doNoExhaust :
                            this::doExhaust);
         mMetrics =
@@ -987,8 +1023,29 @@ public final class EfsFile<E extends IEfsEvent>
      */
     public boolean isOpen()
     {
-        return (mOpenFlag.get());
+        return (mState.get() == FileState.OPENED);
     } // end of isOpen()
+
+    /**
+     * Returns event file current state.
+     * @return event file current state.
+     */
+    public FileState state()
+    {
+        return (mState.get());
+    } // end of state()
+
+    /**
+     * Returns exception causing a
+     * {@link FileState#FAILED failed} file state. Returns
+     * {@code null} if file state is not failed.
+     * @return exception causing a failed file state.
+     */
+    @Nullable
+    public RuntimeException failedException()
+    {
+        return (mFailedException);
+    } // end of failedException()
 
     /**
      * Returns currently configured system clock.
@@ -1081,10 +1138,16 @@ public final class EfsFile<E extends IEfsEvent>
 
     /**
      * Returns {@code true} if a new row may be added to this
-     * file and {@code false} otherwise. A row may be added if
-     * size policy is <em>not</em>
-     * {@link SizePolicy#FAIL_ON_LIMIT_REACHED} or
-     * current size &lt; current limit.
+     * file and {@code false} otherwise. A row may be added if:
+     * <ul>
+     *   <li>
+     *     size policy is <em>not</em>
+     *     {@link SizePolicy#FAIL_ON_LIMIT_REACHED} or
+     *   </li>
+     *   <li>
+     *     current size &lt; current limit.
+     *   </li>
+     * </ul>
      * <p>
      * Note: because an event is added asynchronously to a file,
      * it may be that {@code true} is returned but is not added
@@ -1127,7 +1190,14 @@ public final class EfsFile<E extends IEfsEvent>
      */
     public static <E extends IEfsEvent> boolean exists(final EfsTopicKey<E> key)
     {
-        return (sFiles.containsKey(key));
+        boolean retcode;
+
+        synchronized (sFiles)
+        {
+            retcode = sFiles.containsKey(key);
+        }
+
+        return (retcode);
     } // end of exists(EfsTopicKey)
 
     /**
@@ -1228,8 +1298,9 @@ public final class EfsFile<E extends IEfsEvent>
      * if either {@code accessMode}, {@code agent} or
      * {@code completionCB} is {@code null}.
      * @throws IllegalStateException
-     * if {@code agent} is not registered with a dispatcher or
-     * {@code this EfsFile} is not open.
+     * if {@code agent} is not registered with a dispatcher,
+     * {@code this EfsFile} is not open, or file event queue is
+     * full.
      */
     @SuppressWarnings ({"unchecked"})
     public void connect(final AccessMode accessMode,
@@ -1256,11 +1327,13 @@ public final class EfsFile<E extends IEfsEvent>
         }
 
         // Is this file open?
-        if (!mOpenFlag.get())
+        if (mState.get() != FileState.OPENED)
         {
+            // No. Cannot connect to event file when not fully
+            // open.
             throw (
                 new IllegalStateException(
-                    String.format(CLOSED_FILE, mFileName)));
+                    String.format(NOT_OPEN_FILE, mFileName)));
         }
 
         sLogger.debug(
@@ -1274,6 +1347,8 @@ public final class EfsFile<E extends IEfsEvent>
                          .callback(completionCB)
                          .build();
 
+        // Post connect request to file. Allow
+        // IllegalStateException to flow back to caller.
         EfsDispatcher.dispatch(this::onConnect, request, this);
     } // end of connect(AccessMode, IEfsAgent, Consumer)
 
@@ -1284,11 +1359,19 @@ public final class EfsFile<E extends IEfsEvent>
      */
     public final void close()
     {
-        boolean isOpen = mOpenFlag.compareAndSet(true, false);
+        final boolean isOpen =
+            mState.compareAndSet(
+    FileState.OPENED, FileState.CLOSING);
 
         // 1. Is this file open?
         if (isOpen)
         {
+            final CountDownLatch closeSignal =
+                new CountDownLatch(1);
+            final CloseInternalEvent event;
+
+            event = new CloseInternalEvent(closeSignal);
+
             // Yes, file is open.
             sLogger.info(
                 "{}: closing event file.", mTopicKey);
@@ -1299,26 +1382,31 @@ public final class EfsFile<E extends IEfsEvent>
                 sFiles.remove(mTopicKey);
             }
 
-            final CloseInternalEvent event =
-                new CloseInternalEvent();
-            final CountDownLatch doneSignal = event.doneSignal();
-
             // 3. Dispatch asynchronous close event and wait
             // for file to close.
-            EfsDispatcher.dispatch(this::onClose, event, this);
-
-            while (doneSignal.getCount() > 0)
+            try
             {
-                try
-                {
-                    doneSignal.await();
-                }
-                catch (InterruptedException interrupted)
-                {
-                    (Thread.currentThread()).interrupt();
-                }
+                EfsDispatcher.dispatch(
+                    this::onClose, event, this);
+
+                // Close event successfully posted to this file.
+                // Wait here for closure to complete.
+                // Note: No other events can be dispatched to
+                // this file now that it is in the closing state.
+                // This means that this file cannot "crash".
+                waitOnSignal(closeSignal);
+            }
+            catch (IllegalStateException statex)
+            {
+                // This efs file "crashed" due to event queue
+                // overflow. Method onCrash will perform the
+                // actual closure.
+                sLogger.warn(
+                    "{}: failed to dispatch close event, crash task will perform closure.",
+                    mTopicKey);
             }
         }
+        // File is not in open state.
     } // end of close()
 
     /**
@@ -1354,15 +1442,27 @@ public final class EfsFile<E extends IEfsEvent>
     //
 
     /**
-     * TODO
-     * @param openEvent contains efs file contents initializer.
+     * Initializes this event file on its dispatcher thread.
+     * <p>
+     * If an initializer is provided, its rows are loaded into
+     * the file. Otherwise, an empty file is initialized. On
+     * success, the file is marked open, its crash task is
+     * registered, and it is added to the event-file map. If
+     * initialization fails, the file is marked failed and the
+     * failure is recorded. In either case, the event's
+     * completion signal is counted down after initialization
+     * finishes.
+     * </p>
+     * @param openEvent contains the optional row initializer and
+     *                  completion signal for this operation.
      */
     private void onOpen(final OpenInternalEvent<E> openEvent)
     {
+        final CountDownLatch doneSignal = openEvent.doneSignal();
         final Supplier<Iterator<EfsRow<E>>> initializer =
             openEvent.initializer();
-        Future.State state = Future.State.SUCCESS;
-        Exception ex = null;
+
+        mState.set(FileState.OPENING);
 
         // Was an initializer provided?
         if (initializer == null)
@@ -1380,17 +1480,42 @@ public final class EfsFile<E extends IEfsEvent>
             }
             catch (EfsFileInitializationException initex)
             {
-                state = Future.State.FAILED;
-                ex = initex;
+                // Set state to failed and inform listener.
+                mState.set(FileState.FAILED);
+                mFailedException = initex;
             }
         }
 
-        openEvent.completed(state, ex);
+        // Did the file initialize successfully?
+        if (mState.get() != FileState.FAILED)
+        {
+            // Yes. Set file state to opened.
+            mState.set(FileState.OPENED);
+
+            // Finish up by putting this initialized event file
+            // into map.
+            synchronized (sFiles)
+            {
+                sFiles.put(mTopicKey, this);
+            }
+        }
+
+        doneSignal.countDown();
     } // end of onOpen(OpenInternalEvent)
 
     /**
-     * TODO
-     * @param request contains efs file connection request.
+     * Processes a connection request on this event file's
+     * dispatcher thread.
+     * <p>
+     * The request is accepted when the agent is permitted to
+     * connect with the requested access mode and the connection
+     * limit has not been reached. An accepted request creates and
+     * stores a connection; otherwise, the reply reports failure.
+     * The reply is dispatched to the requesting agent. If that
+     * dispatch fails, any newly created connection is removed.
+     * </p>
+     * @param request contains the requested access mode, agent,
+     *                and reply callback.
      */
     private void onConnect(final ConnectRequestEvent<E> request)
     {
@@ -1447,7 +1572,21 @@ public final class EfsFile<E extends IEfsEvent>
                             .text(text)
                             .build();
 
-        EfsDispatcher.dispatch(callback, reply, agent);
+        try
+        {
+            EfsDispatcher.dispatch(callback, reply, agent);
+        }
+        catch (Exception jex)
+        {
+            // Failed to dispatch connection reply to agent.
+            // Drop non-null connection from map. No need to
+            // close connection since it was just opened and
+            // there are no retrievals associate with it.
+            if (connection != null)
+            {
+                mConnections.remove(connection);
+            }
+        }
     } // end of onConnect(ConnectRequestEvent)
 
     /**
@@ -1541,6 +1680,8 @@ public final class EfsFile<E extends IEfsEvent>
         // Ergo: if we are processing a event, that means this
         //       event file is open by definition.
 
+        // Note: throws EfsFileInitializationException if
+        // event file limit size is reached.
         mFirstRowIndex = checkFileSize(mTopicKey,
                                        mSize,
                                        mSizePolicy,
@@ -1588,16 +1729,29 @@ public final class EfsFile<E extends IEfsEvent>
             }
             else
             {
+                boolean postFlag = true;
+
                 // Yes, request is active.
                 // Does this row satisfy the request?
                 if (request.matches(row))
                 {
                     // Yes. Forward row to agent.
-                    request.postRow(row, mMetrics);
+                    postFlag = request.postRow(row, mMetrics);
                 }
 
+                // Was the event successfully posted?
+                if (!postFlag)
+                {
+                    // No. Close the retrieval due to agent
+                    // dispatch failure.
+                    request.doClose(
+                        pubTime,
+                        CompletionType.AGENT_DISPATCH_FAILURE,
+                        true);
+                    mMetrics.retrievalCompleted();
+                }
                 // Has the retrieval request reached its end?
-                if (request.isAtEnd(row))
+                else if (request.isAtEnd(row))
                 {
                     // Yes. Mark request as completed, telling
                     // agent about retrieval completion.
@@ -1606,7 +1760,8 @@ public final class EfsFile<E extends IEfsEvent>
                     // dispatcher thread.
                     request.doClose(
                         pubTime,
-                        CompletionType.RETRIEVAL_COMPLETED);
+                        CompletionType.RETRIEVAL_COMPLETED,
+                        false);
                     mMetrics.retrievalCompleted();
                 }
             }
@@ -1739,21 +1894,18 @@ executed inline here.
         final EfsRetrieval<E> retrieval = retrieveEvent.request();
         final EfsInterval interval = retrieval.interval();
 
-        // NOTE: there is *no* need to check if this event file
-        // is open prior to performing retrieval.
-        // Why?
-        // Consider this scenario: a close event is posted to
-        // this event file's event queue immediately followed
-        // by a retrieval event. When this event file closes,
-        // it deregisters from its EfsDispatcher. This means the
-        // retrieval event will never be delivered to this event
-        // file.
-        // Ergo: if we are processing a retrieval event, that
-        //       means this event file is open by definition.
-
+        // Is this efs event file still open?
+        if (mState.get() != FileState.OPENED)
+        {
+            // No. Inform the retrieving agent that this
+            // retrieval is completed.
+            retrieval.doClose(now,
+                              CompletionType.FILE_CLOSED,
+                              false);
+        }
         // Was retrieval request canceled during hand-off to
         // dispatcher thread?
-        if (!retrieval.isCompleted())
+        else if (!retrieval.isCompleted())
         {
             // No. Perform the retrieval.
             doRetrieve(now, retrieval, interval);
@@ -1805,33 +1957,29 @@ executed inline here.
             final int tag = retrieveEvent.tag();
             final Query<EfsRow<E>> rowQuery = in(mTagIndex, tag);
             EfsRow<E> row = null;
+            boolean postFlag = true;
 
             // Retrieve events in ascending row index order.
             try (ResultSet<EfsRow<E>> results =
                      mTable.retrieve(rowQuery, mOrderByOpts))
             {
-                // Dispatch matching rows to user.
-                for (EfsRow<E> r : results)
+                final Iterator<EfsRow<E>> rIt =
+                    results.iterator();
+
+                // Continue dispatching matching rows to user
+                // until all are sent or
+                while (postFlag && rIt.hasNext())
                 {
-                    row = r;
-                    retrieveEvent.postRow(r);
+                    row = rIt.next();
+                    postFlag = retrieveEvent.postRow(row);
                 }
-            }
-            catch (Exception jex)
-            {
-                // Row posting failure means that target agent's
-                // event queue is full, therefore there is no
-                // reason to continue posting rows to the agent.
-                sLogger.warn(
-                    "{}: attempt to post row {} to agent {} failed; event queue full; retrieval terminated.",
-                    mTopicKey,
-                    row,
-                    (retrieveEvent.agent()).name(),
-                    jex);
             }
 
             retrieveEvent.postCompletion(
-                now, CompletionType.RETRIEVAL_COMPLETED);
+                now,
+                (postFlag ?
+                 CompletionType.RETRIEVAL_COMPLETED :
+                 CompletionType.AGENT_DISPATCH_FAILURE));
         }
     } // end of onRetrieve(TagRetrieveInternalEvent)
 
@@ -1869,31 +2017,7 @@ executed inline here.
     @SuppressWarnings ({"unused"})
     private void onClose(final CloseInternalEvent event)
     {
-        final List<EfsFileConnection<E>> connections;
-        final Instant now = (mClock.get()).instant();
-
-        synchronized (mConnections)
-        {
-            connections = ImmutableList.copyOf(mConnections);
-            mConnections.clear();
-        }
-
-        // Clear out collected events.
-        mTable.clear();
-        mNextRowIndex.set(0L);
-
-        // Report all requests as canceled due file closure.
-        for (EfsRetrieval<E> r : mActiveRequests.values())
-        {
-            r.doClose(now, CompletionType.FILE_CLOSED);
-        }
-
-        mActiveRequests.clear();
-
-        // Disconnect all active connections.
-        connections.forEach(EfsFileConnection::markClosed);
-
-        EfsDispatcher.deregister(this);
+        doClose(CompletionType.FILE_CLOSED);
 
         // Let the dispatching thread know that this event file
         // is now fully closed.
@@ -1961,9 +2085,9 @@ executed inline here.
         mSize.set(0L);
         mLatestRow = null;
 
-        while (rIt.hasNext())
+        while (initializerHasNext(rIt))
         {
-            row = rIt.next();
+            row = initializerNext(rIt);
 
             // Was a null row returned?
             if (row == null)
@@ -2044,6 +2168,66 @@ executed inline here.
     } // end of initializeEvents()
 
     /**
+     * Cannot trust user-provided initializer {@code Iterator}
+     * <em>not</em> to throw an exception when {@code hasNext} is
+     * called. This method returns result from iterator
+     * {@code hasNext} call. If any exception is thrown, it is
+     * wrapped in a {@code EfsFileInitializationException} which
+     * is thrown.
+     * @param rIt user-provided initializer iterator.
+     * @return {@code true} if initializer has another row.
+     * @throws EfsFileInitializationException
+     * if {@code rIt.hasNext} throws any exception.
+     */
+    private boolean initializerHasNext(final Iterator<EfsRow<E>> rIt)
+    {
+        final boolean retcode;
+
+        try
+        {
+            retcode = rIt.hasNext();
+        }
+        catch (Exception jex)
+        {
+            throw (
+                new EfsFileInitializationException(
+                    INITIALIZER_EXCEPTION, jex));
+        }
+
+        return (retcode);
+    } // end of initializerHasNext(Iterator<>)
+
+    /**
+     * Cannot trust user-provided initializer {@code Iterator}
+     * <em>not</em> to throw an exception when {@code next} is
+     * called. This method returns result from iterator
+     * {@code next} call. If any exception is thrown, it is
+     * wrapped in a {@code EfsFileInitializationException} which
+     * is thrown.
+     * @param rIt user-provided initializer iterator.
+     * @return efs file row returned by {@code rIt.next}.
+     * @throws EfsFileInitializationException
+     * if {@code rIt.next} throws any exception.
+     */
+    private EfsRow<E> initializerNext(final Iterator<EfsRow<E>> rIt)
+    {
+        final EfsRow<E> retval;
+
+        try
+        {
+            retval = rIt.next();
+        }
+        catch (Exception jex)
+        {
+            throw (
+                new EfsFileInitializationException(
+                    INITIALIZER_EXCEPTION, jex));
+        }
+
+        return (retval);
+    } // end of initializerNext(final Iterator<EfsRow<E>> rIt)
+
+    /**
      * Performs actual work of matching retrieval against past
      * and future events based on the given interval.
      * @param currentTime time retrieval was posted.
@@ -2054,6 +2238,10 @@ executed inline here.
                             final EfsRetrieval<E> retrieval,
                             final EfsInterval interval)
     {
+        final boolean isFuture =
+            interval.isFutureInterval(mNextRowIndex.get(),
+                                      currentTime);
+
         sLogger.debug(
             "{}: retrieving events {}.",
             mTopicKey,
@@ -2064,8 +2252,7 @@ executed inline here.
         if (mNextRowIndex.get() == 0)
         {
             // Yes. Does this retrieval for future events?
-            if (interval.isFutureInterval(mNextRowIndex.get(),
-                                          currentTime))
+            if (isFuture)
             {
                 // Yes again. Store request away while waiting
                 // for those future events.
@@ -2078,7 +2265,8 @@ executed inline here.
                 // there are no historical events to retrieve.
                 retrieval.doClose(
                     currentTime,
-                    CompletionType.RETRIEVAL_COMPLETED);
+                    CompletionType.RETRIEVAL_COMPLETED,
+                    false);
                 mMetrics.retrievalCompleted();
             }
         }
@@ -2089,35 +2277,39 @@ executed inline here.
             // and row index.
             final Query<EfsRow<E>> rowQuery =
                 generateRowQuery(retrieval);
-            EfsRow<E> row = null;
+            EfsRow<E> row;
+            boolean postFlag = true;
 
             // Retrieve events as per request. If request is for
             // future events, then store retrieval.
             try (ResultSet<EfsRow<E>> results =
                      mTable.retrieve(rowQuery, mOrderByOpts))
             {
-                // Dispatch matching rows to user.
-                for (EfsRow<E> r : results)
+                final Iterator<EfsRow<E>> rIt =
+                    results.iterator();
+
+                // Continue dispatching matching rows to agent
+                // until all rows are posted or agent crashes.
+                while (postFlag && rIt.hasNext())
                 {
-                    row = r;
-                    retrieval.postRow(r, mMetrics);
+                    row = rIt.next();
+                    postFlag = retrieval.postRow(row, mMetrics);
                 }
             }
-            catch (Exception jex)
-            {
-                // Row posting failure means that target agent's
-                // event queue is full, therefore there is no
-                // reason to continue posting rows to the agent.
-                sLogger.warn(
-                    "{}: attempt to post row {} to agent {} failed; event queue full; retrieval terminated.",
-                    mTopicKey,
-                    row,
-                    (retrieval.agent()).name(),
-                    jex);
-            }
 
+            // Did the agent crash?
+            if (!postFlag)
+            {
+                // Yes. Terminate this retrieval.
+                retrieval.doClose(
+                    currentTime,
+                    CompletionType.AGENT_DISPATCH_FAILURE,
+                    true);
+                mMetrics.retrievalCompleted();
+            }
+            // No, successfully posted events to agent.
             // Does this request also include future events?
-            if (!retrieval.isAtEnd(mLatestRow))
+            else if (isFuture)
             {
                 storeRetrieval(currentTime, retrieval);
             }
@@ -2127,7 +2319,8 @@ executed inline here.
             {
                 retrieval.doClose(
                     currentTime,
-                    CompletionType.RETRIEVAL_COMPLETED);
+                    CompletionType.RETRIEVAL_COMPLETED,
+                    false);
                 mMetrics.retrievalCompleted();
             }
         }
@@ -2353,7 +2546,8 @@ executed inline here.
         {
             // Yes, cannot add another retrieval.
             retrieval.doClose(currentTime,
-                              CompletionType.RESOURCE_EXHAUSTED);
+                              CompletionType.RESOURCE_EXHAUSTED,
+                              false);
             mMetrics.retrievalCompleted();
 
         }
@@ -2387,20 +2581,66 @@ executed inline here.
     {
         try
         {
-            EfsDispatcher.dispatch(
-                mExhaustCB, row, mExhaustAgent);
+            mExhaustTarget.dispatch(row);
         }
         catch (Exception jex)
         {
             sLogger.warn(
                 "{}: failed to dispatch event to exhaust agent {}.",
                 mTopicKey,
-                mExhaustAgent.name(),
+                (mExhaustTarget.agent()).name(),
                 jex);
 
             mMetrics.incrementDispatchFailure();
         }
     } // end of doExhaust(EfsRow)
+
+    /**
+     * Performs the actual work of closing this event file.
+     * Used for both normal and abnormal file closure.
+     */
+    private void doClose(final CompletionType type)
+    {
+        final List<EfsFileConnection<E>> connections;
+        final Instant now = (mClock.get()).instant();
+
+        synchronized (mConnections)
+        {
+            connections = ImmutableList.copyOf(mConnections);
+            mConnections.clear();
+        }
+
+        // Clear out collected events.
+        mTable.clear();
+        mNextRowIndex.set(0L);
+
+        // Report all requests as canceled due file closure.
+        for (EfsRetrieval<E> r : mActiveRequests.values())
+        {
+            r.doClose(now, type, false);
+        }
+
+        mActiveRequests.clear();
+
+        // Disconnect all active connections.
+        connections.forEach(EfsFileConnection::markClosed);
+
+        EfsDispatcher.deregister(this);
+
+        // File closure is now completed.
+        mState.set(FileState.CLOSED);
+    } // end of doClose(CompletionType)
+
+    /**
+     * Marks this efs event file state as failed and stores
+     * exception associated with failure.
+     * @param exception exception causing event file failure.
+     */
+    private void failed(final RuntimeException exception)
+    {
+        mState.set(FileState.FAILED);
+        mFailedException = exception;
+    } // end of failed(RuntimeException)
 
     /**
      * Checks if table has a maximum size limit. If not, nothing
@@ -2446,7 +2686,7 @@ executed inline here.
             }
             else
             {
-                // NO, throw an exception.
+                // No, throw an exception.
                 throw (
                     new EfsFileInitializationException(
                         String.format(
@@ -2490,6 +2730,25 @@ executed inline here.
 
         return (retval);
     } // end of removeFirstRow(List, Attribute, IndexedCollection)
+
+    /**
+     * Returns when signal reaches zero.
+     * @param signal wait indefinitely on this count down latch.
+     */
+    private static void waitOnSignal(final CountDownLatch signal)
+    {
+        while (signal.getCount() > 0L)
+        {
+            try
+            {
+                signal.await();
+            }
+            catch (InterruptedException interrupt)
+            {
+                (Thread.currentThread()).interrupt();
+            }
+        }
+    } // end of waitOnSignal(CountDownLatch)
 
 //---------------------------------------------------------------
 // Inner classes.
@@ -2613,18 +2872,10 @@ executed inline here.
 
         /**
          * If not {@code null}, then newly added rows are
-         * forwarded to this consumer callback for persistence.
-         *
-         * @see #mExhaustAgent
+         * forwarded to this consumer dispatch target for
+         * persistence.
          */
-        @Nullable private Consumer<EfsRow<E>> mExhaustCB;
-
-        /**
-         * Agent responsible for persisting newly added rows.
-         *
-         * @see #mExhaustCB
-         */
-        @Nullable private IEfsAgent mExhaustAgent;
+        @Nullable private EfsDispatchTarget<EfsRow<E>> mExhaustTarget;
 
         /**
          * Row index of first entry in event file. This
@@ -2740,14 +2991,6 @@ executed inline here.
 
         //
         // end of Constructors.
-        //-------------------------------------------------------
-
-        //-------------------------------------------------------
-        // Abstract Method Implementations.
-        //
-
-        //
-        // end of Abstract Method Implementations.
         //-------------------------------------------------------
 
         //-------------------------------------------------------
@@ -2920,26 +3163,21 @@ executed inline here.
         } // end of initializer(Supplier<>)
 
         /**
-         * Sets efs event file exhaust callback and agent to
-         * given values. This pair is used to exhaust newly
+         * Sets efs event file exhaust target to given value.
+         * This dispatch target is used to exhaust newly
          * added event rows to persistent store.
-         * @param exhaustCB method used to persist given row.
-         * @param exhaustAgent agent performing event row
-         * persistence.
+         * @param exhaustTarget dispatch target used to persist
+         * given row.
          * @return {@code this Builder} instance.
          * @throws NullPointerException
-         * if either {@code exhaustCB} or {@code exhaustAgent} is
-         * {@code null}.
+         * if {@code exhaustTarget} is {@code null}.
          */
-        public Builder<E> fileExhaust(final Consumer<EfsRow<E>> exhaustCB,
-                                      final IEfsAgent exhaustAgent)
+        public Builder<E> fileExhaust(final EfsDispatchTarget<EfsRow<E>> exhaustTarget)
         {
-            Objects.requireNonNull(exhaustCB, NULL_EXHAUST_CB);
             Objects.requireNonNull(
-                exhaustAgent, NULL_EXHAUST_AGENT);
+                exhaustTarget, NULL_EXHAUST_TARGET);
 
-            mExhaustCB = exhaustCB;
-            mExhaustAgent = exhaustAgent;
+            mExhaustTarget = exhaustTarget;
 
             return (this);
         } // end of fileExhaust(Consumer<>, IEfsAgent)
@@ -2966,7 +3204,8 @@ executed inline here.
         //-------------------------------------------------------
 
         /**
-         * TODO
+         * Returns a new {@link EfsFile efs event file} which
+         * is initialized as per the given initializer.
          * <p>
          * <strong>Note:</strong> this method is synchronous.
          * If an initializer is set, then this method call
@@ -2979,8 +3218,8 @@ executed inline here.
          * <em>strongly</em> recommended that efs event file
          * creation is performed on application start.
          * </p>
-         * @return newly created efs event file based on this
-         * builder's settings.
+         * @return newly created and initialized efs event file
+         * based on this builder's settings.
          * @throws ValidationException
          * if this builder contains invalid settings.
          * @throws IllegalStateException
@@ -2989,7 +3228,6 @@ executed inline here.
          * if attempt to initialize
          */
         public final EfsFile<E> build()
-            throws EfsFileInitializationException
         {
             final Validator problems = new Validator();
             final EfsFile<E> retval;
@@ -3006,30 +3244,72 @@ executed inline here.
                         "size limit not set")
                     .throwException(EfsFile.class);
 
+            // Create the efs event file.
+            retval = buildImpl();
+
+            // Before going any further, make sure that this
+            // topic key is unique in the files map.
+            // Note: this file will be placed into the efs files
+            // map only when it successfully initializes.
+            // Is this topic key in the efs files map?
             synchronized (sFiles)
             {
-                // Is there an efs event file for this topic
-                // key already?
-                if (sFiles.containsKey(mTopicKey))
+                if (sFiles.putIfAbsent(mTopicKey, retval) != null)
                 {
+                    // Yes. Some other piece of code beat us to the
+                    // punch or this is a duplicate topic.
                     throw (
                         new IllegalStateException(
                             String.format(
                                 FILE_PREVIOUSLY_CREATED,
                                 mTopicKey)));
                 }
-                else
+            }
+
+            final CountDownLatch doneSignal =
+                new CountDownLatch(1);
+            final OpenInternalEvent<E> openEvent =
+                new OpenInternalEvent<>(
+                    doneSignal, mInitializer);
+
+            try
+            {
+                // Now register event file with its dispatcher.
+                EfsDispatcher.register(retval, mDispatcher);
+
+                // Post an open internal event to the newly
+                // created efs event file containing
+                // initializer. When initialization completes
+                // (successfully or not), listener is
+                // informed of the new state.
+                EfsDispatcher.dispatch(retval::onOpen,
+                                       openEvent,
+                                       retval);
+
+                // Wait for file opening to complete.
+                waitOnSignal(doneSignal);
+            }
+            catch (RuntimeException jex)
+            {
+                // Failed to dispatch open event to event file.
+                // Mark file state as failed.
+                retval.failed(jex);
+            }
+
+            // Did the efs event file initialize successfully?
+            if (retval.state() == FileState.FAILED)
+            {
+                // No, not successful. De-register event file
+                // from its dispatcher and remove topic key from
+                // map before re-throwing exception.
+                EfsDispatcher.deregister(retval);
+
+                synchronized (sFiles)
                 {
-                    retval = buildImpl();
-
-                    // Register event file with its dispatcher.
-                    EfsDispatcher.register(retval, mDispatcher);
-
-                    // Open and initialize event file.
-                    openFile(retval);
-
-                    sFiles.put(mTopicKey, retval);
+                    sFiles.remove(mTopicKey);
                 }
+
+                throw (retval.failedException());
             }
 
             return (retval);
@@ -3062,55 +3342,6 @@ executed inline here.
 
             return (new EfsFile<>(this));
         } // end of buildImpl()
-
-        private void openFile(final EfsFile<E> efsFile)
-            throws EfsFileInitializationException
-        {
-            final OpenInternalEvent<E> openEvent =
-                new OpenInternalEvent<>(mInitializer);
-            Future.State result = Future.State.RUNNING;
-
-            try
-            {
-                EfsDispatcher.dispatch(
-                    efsFile::onOpen,
-                    openEvent,
-                    efsFile);
-
-                result = openEvent.get();
-            }
-            catch (InterruptedException interrupt)
-            {
-                // Restore thread's interrupt status.
-                (Thread.currentThread()).interrupt();
-            }
-            catch (ExecutionException execex)
-            {
-                throw (
-                    new EfsFileInitializationException(
-                        String.format(
-                            "%s file initialization failed to execute",
-                            mTopicKey),
-                        execex));
-            }
-            catch (Exception jex)
-            {
-                throw (
-                    new EfsFileInitializationException(
-                        String.format(
-                            "failed to dispatch open event to efs file %s",
-                            mTopicKey),
-                        jex));
-            }
-
-            // Did the file initialization fail?
-            if (result == Future.State.FAILED)
-            {
-                // Yes. Re-throw the exception.
-                throw (
-                    (RuntimeException) openEvent.exceptionNow());
-            }
-        } // end of openFile(IEfsFile<>)
     } // end of class Builder
 
     /**

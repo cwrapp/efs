@@ -223,13 +223,14 @@ public class EfsFragmentHandlerTest
 
         doThrow(new IllegalStateException("dispatch failed"))
             .when(target).dispatch(event);
+
         handler.addTarget(
             TestEvent.class,
             input -> new TestEvent(input.getInt()),
             target);
         handler.onFragment(buffer,
                            BUFFER_OFFSET,
-                           Long.BYTES * 2 + Integer.BYTES,
+                           ((Long.BYTES * 2) + Integer.BYTES),
                            null);
 
         verify(target).dispatch(event);

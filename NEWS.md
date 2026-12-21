@@ -1,3 +1,52 @@
+# 0.8.1: December 21, 2026
+
+  - Improved dispatcher recovery and agent monitoring.
+    * Added `AgentStatusEvent` and status-listener registration
+      methods to report agents' initial and subsequent
+      registration states.
+    * Added a monitor that retries scheduling ready agents that
+      could not be placed on a run queue.
+
+  - Improved event bus and event-file cleanup after dispatch
+    failures.
+    * Event-file connections and retrievals now track lifecycle
+      state and respond to agent or file dispatch failures.
+      Retrieval completion reports `AGENT_DISPATCH_FAILURE`
+      when rows cannot be delivered.
+    * Changed `EfsFile.Builder.fileExhaust` to accept an
+      `EfsDispatchTarget` for forwarding rows.
+
+  - Expanded network codec support and buffer validation.
+    * Added `ListCodec` and configurable maximum sizes for list
+      and array codecs.
+    * Extended `ClassCodec` to support primitive and array
+      classes, with a configurable class loader. Its encoded
+      representation now includes class-type flags; keep
+      encoders and decoders on the same version.
+    * Added checked input-buffer bounds validation with
+      `DecodeException.ExtractOutOfBounds`.
+    * Moved `EncodeException` and `DecodeException` to
+      `org.efs.net.exception`.
+    * Added `EfsStringInfo`-based string codec configuration.
+
+  - Updated event metadata and supporting APIs.
+    * Moved `EfsCollectionInfo` and `EfsStringInfo` to
+      `org.efs.event.annotation`.
+    * Replaced `ConflationEvent`'s per-poll missed-event counts
+      with the lifetime `totalMissedEventCount`.
+    * Documented the event-layout assumption that fully
+      qualified class names are unique across class loaders.
+    * Timer tasks now cancel their scheduled future when event
+      dispatch fails; latency tracker bucket maxima are aligned
+      to bucket boundaries.
+    * Updated activator listener dispatch to use
+      `EfsDispatchTarget`.
+
+  - Updated Maven modules and dependencies for version 0.8.1,
+    expanded tests for dispatcher recovery, event-bus cleanup,
+    event-file lifecycle, and codecs, and continued improving
+    API documentation.
+
 # 0.8.0: December 5, 2026
 
   - Added the `org.efs.net` module for encoding and decoding efs

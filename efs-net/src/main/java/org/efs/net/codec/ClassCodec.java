@@ -16,23 +16,26 @@
 
 package org.efs.net.codec;
 
+import com.google.common.collect.ImmutableMap;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import java.util.Objects;
 import javax.annotation.concurrent.ThreadSafe;
 import org.efs.net.EfsInputBuffer;
 import org.efs.net.EfsOutputBuffer;
+import org.efs.net.exception.DecodeException;
+import org.efs.net.exception.EncodeException;
 
 /**
  * Responsible for encoding, decoding {@code Class} instances.
- *
- * @param <T> codec type.
  *
  * @author <a href="mailto:rapp@acm.org">Charles W. Rapp</a>
  */
 
 @ThreadSafe
-public final class ClassCodec<T>
-    implements ICodec<Class<T>>
+public final class ClassCodec
+    implements ICodec<Class<?>>
 {
 //---------------------------------------------------------------
 // Member data.
@@ -52,6 +55,19 @@ public final class ClassCodec<T>
      * ASCII-encoded class name may not exceed {@value} bytes.
      */
     private static final int MAX_CLASS_NAME_SIZE = 512;
+
+    /**
+     * Bit 1 is used to signify that this "class" is a
+     * primitive type if set to one. If zero, then this is an
+     * object class.
+     */
+    private static final int PRIMITIVE_MASK = 0x1;
+
+    /**
+     * Bit 2 is used to signify that this is an array class if
+     * set to one. If zero, this is not an array.
+     */
+    private static final int ARRAY_MASK = 0x2;
 
     //
     // Exception messages.
@@ -73,15 +89,18 @@ public final class ClassCodec<T>
     public static final String UNKNOWN_CLASS =
         "unknown class \"%s\"";
 
+    /**
+     * When a {@code null} class load is passed to
+     * {@link #getCodec(ClassLoader)}, a
+     * {@code NullPointerException} is thrown with message
+     * {@value}.
+     */
+    public static final String NULL_CLASS_LOADER =
+        "loader is null";
+
     //-----------------------------------------------------------
     // Statics.
     //
-
-    /**
-     * Singleton {@code Class} codec.
-     */
-    private static final ClassCodec<?> sCodec =
-        new ClassCodec<>();
 
     /**
      * {@code String} codec used to encode, decode class name.
@@ -96,6 +115,55 @@ public final class ClassCodec<T>
     private static final ClassLoader sSystemLoader =
         ClassLoader.getSystemClassLoader();
 
+    /**
+     * Maps primitive class name to its class instance. This
+     * is an immutable map.
+     */
+    private static final Map<String, Class<?>> sPrimitiveClasses;
+
+    // Class static initialization.
+    static
+    {
+        final ImmutableMap.Builder<String, Class<?>> builder =
+            ImmutableMap.builder();
+        Class<?> primitiveClass;
+
+        primitiveClass = boolean.class;
+        builder.put(primitiveClass.getName(), primitiveClass);
+
+        primitiveClass = byte.class;
+        builder.put(primitiveClass.getName(), primitiveClass);
+
+        primitiveClass = char.class;
+        builder.put(primitiveClass.getName(), primitiveClass);
+
+        primitiveClass = double.class;
+        builder.put(primitiveClass.getName(), primitiveClass);
+
+        primitiveClass = float.class;
+        builder.put(primitiveClass.getName(), primitiveClass);
+
+        primitiveClass = int.class;
+        builder.put(primitiveClass.getName(), primitiveClass);
+
+        primitiveClass = long.class;
+        builder.put(primitiveClass.getName(), primitiveClass);
+
+        primitiveClass = short.class;
+        builder.put(primitiveClass.getName(), primitiveClass);
+
+        sPrimitiveClasses = builder.build();
+    } // end of class static initialization.
+
+    //-----------------------------------------------------------
+    // Local.
+    //
+
+    /**
+     * Class loader used in this class codec.
+     */
+    private final ClassLoader mLoader;
+
 //---------------------------------------------------------------
 // Member methods.
 //
@@ -105,10 +173,14 @@ public final class ClassCodec<T>
     //
 
     /**
-     * Private constructor used to create singleton instance.
+     * Private constructor since class codec may only be
+     * created by {@code getCodec} methods.
+     * @param loader class loader used when decoding class names.
      */
-    private ClassCodec()
-    {}
+    private ClassCodec(final ClassLoader loader)
+    {
+        mLoader = loader;
+    } // end of ClassCodec(ClassLoader)
 
     //
     // end of Constructors.
@@ -117,15 +189,6 @@ public final class ClassCodec<T>
     //-----------------------------------------------------------
     // ICodec Interface Implementation.
     //
-
-    /**
-     * {@inheritDoc}
-     */
-    @Override
-    public Class<?> encodedClass()
-    {
-        return (Class.class);
-    } // end of encodedClass()
 
     /**
      * Returns a {@code Class} instance with the decoded class
@@ -138,10 +201,11 @@ public final class ClassCodec<T>
      */
     @Override
     @SuppressWarnings (value = "unchecked")
-    public Class<T> decode(final EfsInputBuffer buffer)
+    public Class<?> decode(final EfsInputBuffer buffer)
     {
+        final int classMask = buffer.getInt();
         final String className = sStringCodec.decode(buffer);
-        final Class<T> retval;
+        final Class<?> retval;
 
         if (className.isEmpty() || className.isBlank())
         {
@@ -152,8 +216,7 @@ public final class ClassCodec<T>
         {
             // Retrieve class instance *without* performing
             // class initialization.
-            retval =
-            (Class<T>) sSystemLoader.loadClass(className);
+            retval = decodeClass(classMask, className);
         }
         catch (ClassNotFoundException classex)
         {
@@ -167,6 +230,15 @@ public final class ClassCodec<T>
     } // end of decode(EfsInputBuffer)
 
     /**
+     * {@inheritDoc}
+     */
+    @Override
+    public Class<?> encodedClass()
+    {
+        return (Class.class);
+    } // end of encodedClass()
+
+    /**
      * Encodes class name to given buffer.
      * @param value encode class name.
      * @param buffer encode value to this buffer.
@@ -176,11 +248,23 @@ public final class ClassCodec<T>
      * fails.
      */
     @Override
-    public EfsOutputBuffer encode(final Class<T> value,
+    public EfsOutputBuffer encode(final Class<?> value,
                                   final EfsOutputBuffer buffer)
     {
-        return (sStringCodec.encode(value.getName(),
-                                    buffer));
+        final String className = encodedClassName(value);
+
+        try
+        {
+            buffer.putInt(generateClassMask(value));
+        }
+        catch (Exception jex)
+        {
+            throw (
+                new EncodeException(
+                    "class bit mask encode failed", jex));
+        }
+
+        return (sStringCodec.encode(className, buffer));
     } // end of encode(Class, EfsOutputBuffer)
 
     //
@@ -192,17 +276,133 @@ public final class ClassCodec<T>
     //
 
     /**
-     * Returns {@code Class} code instance.
-     * @param <T> class type.
-     * @return {@code Class} code instance.
+     * Returns {@code Class} codec instance based on default
+     * system class loader.
+     * @return {@code Class} codec instance.
      */
     @SuppressWarnings ("unchecked")
-    public static <T> ClassCodec<T> getCodec()
+    public static ClassCodec getCodec()
     {
-        return ((ClassCodec<T>) sCodec);
+        return (getCodec(sSystemLoader));
     } // end of getCodec();
+
+    /**
+     * Returns {@code Class} codec instance based on given class
+     * loader.
+     * @param loader used to load decoded class name.
+     * @return {@code Class} codec instance.
+     * @throws NullPointerException
+     * if {@code loader} is {@code null}.
+     */
+    public static ClassCodec getCodec(final ClassLoader loader)
+    {
+        Objects.requireNonNull(loader, NULL_CLASS_LOADER);
+
+        return (new ClassCodec(loader));
+    } // end of getCodec(ClassLoader)
+
+    /**
+     * Returns class loader used by this {@code Class} codec
+     * used to decode class names back to {@code Class}
+     * instance.
+     * @return class loader encapsulated in this class codec.
+     */
+    public ClassLoader classLoader()
+    {
+        return (mLoader);
+    } // end of classLoader()
 
     //
     // end of Get Methods.
     //-----------------------------------------------------------
+
+    /**
+     * Returns bit mask for given class instance, turning on
+     * primitive and array bits as necessary.
+     * @param value generate mask for this class.
+     * @return encoded bit mask.
+     */
+    private int generateClassMask(final Class<?> value)
+    {
+        Class<?> encodedClass = value;
+        int retval = 0;
+
+        if (encodedClass.isArray())
+        {
+            retval = ARRAY_MASK;
+
+            // Replace the array class with its component class.
+            encodedClass = encodedClass.getComponentType();
+        }
+
+        if (encodedClass.isPrimitive())
+        {
+            retval |= PRIMITIVE_MASK;
+        }
+
+        return (retval);
+    } // end of generateClassMask(Class)
+
+    /**
+     * Returns encoded class name value. If this is an array
+     * type class, then encodes the array type name.
+     * @param value generate encoded class name for this class
+     * instance.
+     * @return encoded class name.
+     */
+    private String encodedClassName(final Class<?> value)
+    {
+        final Class<?> encodedClass =
+            (value.isArray() ? value.getComponentType(): value);
+
+        return (encodedClass.getName());
+    } // end of encodedClassName(Class)
+
+    /**
+     * Returns {@code Class} instance for given class name. If
+     * class name is appended with {@link #ARRAY_SUFFIX}, then
+     * removes array brackets, retrieves component class and
+     * converts that into an array class. If class name is a
+     * primitive, then converts to class using internal
+     * primitive name-to-class mapping.
+     * <p>
+     * Uses class loader provided in
+     * {@link #getCodec(ClassLoader)} to retrieve {@code Class}
+     * instance for given name.
+     * </p>
+     * @param classMask bit mask specify class type.
+     * @param className convert this to {@code Class} instance.
+     * @return decoded {@code Class} instance.
+     * @throws ClassNotFoundException
+     * if class loader cannot convert {@code className} to a
+     * {@code Class} instance.
+     */
+    @SuppressWarnings ("unchecked")
+    private Class<?> decodeClass(final int classMask,
+                                 final String className)
+        throws ClassNotFoundException
+    {
+        Class<?> retval;
+
+        // Is this a primitive class?
+        if ((classMask & PRIMITIVE_MASK) != 0)
+        {
+            // Yes. Get the "primitive" class.
+            retval = sPrimitiveClasses.get(className);
+        }
+        // No. Get the object class.
+        else
+        {
+            retval = mLoader.loadClass(className);
+        }
+
+        // Is this an array class?
+        if ((classMask & ARRAY_MASK) != 0)
+        {
+            // Yes. Translate retval into an array type class.
+            retval = retval.arrayType();
+        }
+
+        return (retval);
+    } // end of decodeClass(String)
 } // end of class ClassCodec

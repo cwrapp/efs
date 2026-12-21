@@ -554,11 +554,11 @@ public class BusPerformanceTest
         final String replyDispatcher =
             DISPATCHER_NAME_FORMAT.formatted(
                 SPINNING_DISPATCHER, REPLIER_AGENT);
-        final int eventCount = MAX_EVENTS;
-        final long delay = TEST_DELAY;
+        final int eventCount = 100_000;
+        final long delay = 500L;
         final TimeUnit timeUnit = TEST_TIME_UNIT;
 
-        // Blocking dispatchers.
+        // Spinning dispatchers.
         createDispatcher(pingDispatcher, ThreadType.SPINNING);
         createDispatcher(replyDispatcher, ThreadType.SPINNING);
 

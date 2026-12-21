@@ -152,7 +152,7 @@ public abstract class AbstractTestAgent
     public final long rowCount()
     {
         final EfsFileConnection<TradeEvent> connection =
-            (EfsFileConnection<TradeEvent>) mTradeConnection;
+            mTradeConnection;
 
         return (connection.rowCount());
     } // end of rowCount()

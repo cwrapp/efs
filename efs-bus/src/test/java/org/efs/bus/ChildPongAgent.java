@@ -98,11 +98,11 @@ public final class ChildPongAgent
     {
         final long now = System.nanoTime();
         final PerformanceEvent pEvent = event.event();
-        final long delta = (now - pEvent.nanotime);
+        final long delta = (now - pEvent.getNanotime());
 
         if (mRouter.updateLatency(delta, mAgentName))
         {
-            final int eventIndex = pEvent.index;
+            final int eventIndex = pEvent.getIndex();
 
             mRouter.echo(pEvent, mAgentName);
         }
