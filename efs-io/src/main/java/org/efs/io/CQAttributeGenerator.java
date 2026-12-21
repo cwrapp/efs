@@ -386,8 +386,7 @@ import org.slf4j.Logger;
     private String generateClassName(final Class<E> eventClass,
                                      final String fieldName)
     {
-        final String eventClassName =
-            eventClass.getSimpleName();
+        final String eventClassName = eventClass.getName();
 
         return (
             String.format("%s.%s%s%s%s",

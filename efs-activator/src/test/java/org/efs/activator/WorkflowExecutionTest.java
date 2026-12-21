@@ -24,12 +24,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import org.efs.activator.event.ActivatorEvent;
 import org.efs.activator.event.ActivatorEvent.StepState;
 import org.efs.dispatcher.EfsDispatcher;
-import org.junit.jupiter.api.AfterAll;
+import org.efs.logging.AsyncLoggerFactory;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.slf4j.Logger;
 
 /**
  * Tests workflow executions.
@@ -50,7 +52,7 @@ public class WorkflowExecutionTest
 
     private static final String STEP_NAME_FORMAT = "%s-%d-%d";
     private static final Duration WAIT_DURATION =
-        Duration.ofSeconds(30L);
+        Duration.ofSeconds(5L);
 
     /**
      * Configuration file names.
@@ -86,17 +88,15 @@ public class WorkflowExecutionTest
     private static final String ACTIVATOR_LISTENER =
         "activator-listener";
 
-    //-----------------------------------------------------------
-    // Statics.
-    //
-
-    private static MarketDataAgent sMDAgent;
-    private static MakeMoneyAlgoAgent sAlgoAgent;
+    private static final Logger sLogger =
+        AsyncLoggerFactory.getLogger(WorkflowExecutionTest.class);
 
     //-----------------------------------------------------------
     // Locals.
     //
 
+    private MarketDataAgent mMDAgent;
+    private MakeMoneyAlgoAgent mAlgoAgent;
     private EfsActivator mActivator;
     private ActivatorListener mListener;
 
@@ -108,26 +108,15 @@ public class WorkflowExecutionTest
     // JUnit Initailization.
     //
 
-    @BeforeAll
-    public static void setUpClass()
-    {
-        sMDAgent = new MarketDataAgent();
-        sAlgoAgent = new MakeMoneyAlgoAgent();
-
-        EfsDispatcher.register(sMDAgent, MD_DISPATCHER);
-        EfsDispatcher.register(sAlgoAgent, ALGO_DISPATCHER);
-    } // end of setUpClass()
-
-    @AfterAll
-    public static void tearDownClass()
-    {
-        EfsDispatcher.deregister(sMDAgent);
-        EfsDispatcher.deregister(sAlgoAgent);
-    } // end of tearDownClass()
-
     @BeforeEach
     public void setUp()
     {
+        mMDAgent = new MarketDataAgent();
+        mAlgoAgent = new MakeMoneyAlgoAgent();
+
+        EfsDispatcher.register(mMDAgent, MD_DISPATCHER);
+        EfsDispatcher.register(mAlgoAgent, ALGO_DISPATCHER);
+
         mListener = new ActivatorListener(ACTIVATOR_LISTENER);
         EfsDispatcher.register(mListener, UTILITY_DISPATCHER);
 
@@ -140,6 +129,9 @@ public class WorkflowExecutionTest
     @AfterEach
     public void tearDown()
     {
+        EfsDispatcher.deregister(mMDAgent);
+        EfsDispatcher.deregister(mAlgoAgent);
+
         mListener.deregister(mActivator);
         EfsDispatcher.deregister(mListener);
 
@@ -155,6 +147,8 @@ public class WorkflowExecutionTest
     //
 
     @Test
+    @Timeout(value = 10, unit = TimeUnit.SECONDS)
+    @DisplayName("Full workflow execution.")
     public void fullExecution()
     {
         final int numActivations = 8;
@@ -357,6 +351,8 @@ public class WorkflowExecutionTest
     } // end of fullExecution()
 
     @Test
+    @Timeout(value = 10, unit = TimeUnit.SECONDS)
+    @DisplayName("Execute workflow in stages.")
     public void byStageExecution()
     {
         final int numActivations = 6;
@@ -529,8 +525,12 @@ public class WorkflowExecutionTest
     } // end of byStageExecution()
 
     @Test
+    @Timeout(value = 10, unit = TimeUnit.SECONDS)
+    @DisplayName("Execute workflow step-by-step.")
     public void byStepExecution()
     {
+        int stepIndex = 0;
+
         int numActivations = 6;
         String wfName;
         String agentName;
@@ -596,8 +596,11 @@ public class WorkflowExecutionTest
 
         mActivator.initializeWorkflow(wfName);
 
+        sLogger.info("Executing step {}.", stepIndex);
         while (!mActivator.executeNextStep())
-        {}
+        {
+            ++stepIndex;
+        }
 
         // Give the activator listener a chance to receive all
         // activator events.
@@ -764,21 +767,15 @@ public class WorkflowExecutionTest
     } // end of byStepExecution()
 
     @Test
+    @Timeout(value = 10, unit = TimeUnit.SECONDS)
+    @DisplayName("Register activator listener twice.")
     public void registerListenerTwice()
     {
         assertThat(mActivator.isRegisteredListener(mListener))
             .isTrue();
 
-        try
-        {
-            mListener.register(mActivator);
-        }
-        catch (IllegalStateException statex)
-        {
-            assertThat(statex)
-                .hasMessage("agent %s is already registered",
-                            mListener.name());
-        }
+        // Register listener a second time.
+        mListener.register(mActivator);
 
         assertThat(mActivator.isRegisteredListener(mListener))
             .isTrue();

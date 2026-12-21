@@ -162,8 +162,13 @@ public final class ConnectRequestEvent<E extends IEfsEvent>
 //
 
     /**
-     * TODO
-     *
+     * Builds a {@link ConnectRequestEvent} for an agent
+     * requesting a connection to an event file.
+     * <p>
+     * Configure the access mode, requesting agent, and callback
+     * that receives the connection reply, then call
+     * {@link #build()}.
+     * </p>
      * @param <E> efs file event type.
      */
     public static final class Builder<E extends IEfsEvent>

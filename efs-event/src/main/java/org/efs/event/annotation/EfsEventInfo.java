@@ -31,8 +31,7 @@ import org.efs.event.IEfsEvent;
  * <p>
  * This annotation is used define an
  * {@code org.efs.net.codec.ICodec} for an {@link IEfsEvent}
- * instance. See TODO for how to generate an efs event codec
- * automatically.
+ * instance.
  * </p>
  *
  * @author <a href="mailto:rapp@acm.org">Charles W. Rapp</a>

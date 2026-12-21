@@ -50,12 +50,6 @@ public final class PingAgent
         AsyncLoggerFactory.getLogger(PingAgent.class);
 
     /**
-     * Timer used to schedule publish timer.
-     */
-    private static final ScheduledExecutorService sTimer =
-        Executors.newSingleThreadScheduledExecutor();
-
-    /**
      * Used to randomly set number of published events.
      */
     private static final Random sRandomizer = new Random();
@@ -108,6 +102,11 @@ public final class PingAgent
      * back to this pinger instance.
      */
     private EfsDispatchTarget<EfsEnvelope<PerformanceEvent>> mReply;
+
+    /**
+     * Timer used to schedule publish timer.
+     */
+    private ScheduledExecutorService mTimer;
 
     /**
      * When this timer expires, publish on pinger topic.
@@ -232,7 +231,12 @@ public final class PingAgent
 
     private void onSubscribeStatus(final EfsSubscribeStatus<PerformanceEvent> sse)
     {
-        sLogger.debug("{}: received {}.", mAgentName, sse);
+        sLogger.debug(
+            "{}: received {}, ping flag {}, pong count {}.",
+            mAgentName,
+            sse,
+            mPingFlag,
+            mPongerCount);
 
         // Have all pong agents subscribed to to ping topic?
         if (!mPingFlag &&
@@ -293,7 +297,7 @@ public final class PingAgent
         final PerformanceEvent pEvent = event.event();
         final int deltaCount =
             mLatencyTracker.addDelta(
-                timestamp - pEvent.nanotime);
+                timestamp - pEvent.getNanotime());
 
         if (deltaCount < mTotalEventCount)
         {
@@ -332,8 +336,11 @@ public final class PingAgent
                                           this::postRandomEvents :
                                           this::postEvent);
 
+            mTimer =
+                Executors.newSingleThreadScheduledExecutor();
+
             mFuture =
-                sTimer.scheduleWithFixedDelay(publishTask,
+                mTimer.scheduleWithFixedDelay(publishTask,
                                               mDelay,
                                               mDelay,
                                               mTimeUnit);
@@ -355,6 +362,9 @@ public final class PingAgent
                          mAgentName);
 
             timer.cancel(true);
+
+            mTimer.shutdownNow();
+            mTimer = null;
         }
     } // end of stopPublishTimer()
 
@@ -367,11 +377,23 @@ public final class PingAgent
             new PerformanceEvent(
                 mEventIndex++, System.nanoTime(), mReply);
 
-        if (mPingFlag)
+        // Are pong agents subscribed to ping topic?
+        // Note: reply agents do not advertise but use
+        // EfsDispatchTarget to send responses.
+        if (!mPingFlag)
+        {
+            // No pong agents. Retract subscription.
+            sLogger.info(
+                "{}: no pong agents, stopping publish timer.",
+                mAgentName);
+
+            stopPublishTimer();
+        }
+        else
         {
             sLogger.debug("{}: publishing performance event {}.",
                           mAgentName,
-                          event.index);
+                          event.getIndex());
 
             try
             {

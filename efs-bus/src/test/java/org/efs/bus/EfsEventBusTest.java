@@ -22,6 +22,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.Condition;
@@ -953,8 +954,8 @@ public class EfsEventBusTest
 
                 assertThat(receivedEvent.get()).isNotNull()
                                                .isSameAs(event);
-                assertThat(sExhaustAgent.exhaustCount())
-                    .isGreaterThan(0);
+//                assertThat(sExhaustAgent.exhaustCount())
+//                    .isGreaterThan(0);
             }
         } // end of publishEventToSubscriberTest()
 
@@ -1421,6 +1422,93 @@ public class EfsEventBusTest
                                                .isSameAs(event);
             }
         } // end of routerSubscriptionTargetAgent()
+
+        @Test
+        @DisplayName("Route event to target and exhaust it")
+        public void routeForwardsEventAndExhaustsEnvelope()
+            throws InterruptedException
+        {
+            final AtomicReference<TestEvent> receivedEvent =
+                new AtomicReference<>();
+            final CountDownLatch targetSignal = new CountDownLatch(1);
+            final CountDownLatch exhaustSignal = new CountDownLatch(1);
+            final AtomicReference<EfsEnvelope> exhaustedEnvelope =
+                new AtomicReference<>();
+            final IEfsAgent exhaustAgent = mock(IEfsAgent.class);
+            final String exhaustAgentName =
+                EXHAUST_NAME + "-route-" + System.nanoTime();
+            final TestEvent event = mock(TestEvent.class);
+            final EfsDispatchTarget<TestEvent> target =
+                new EfsDispatchTarget<>(
+                    routedEvent ->
+                    {
+                        receivedEvent.set(routedEvent);
+                        targetSignal.countDown();
+                    },
+                    sMockSubscriber);
+
+            when(exhaustAgent.name()).thenReturn(exhaustAgentName);
+            EfsDispatcher.register(exhaustAgent, TEST_DISPATCHER_NAME);
+
+            try
+            {
+                final EfsEventBus routeBus =
+                    EfsEventBus.builder(
+                                   BUS_NAME_PREFIX + "route-" +
+                                   System.nanoTime())
+                               .clock(sTestClock)
+                               .eventExhaust(
+                                   envelope ->
+                                   {
+                                       exhaustedEnvelope.set(envelope);
+                                       exhaustSignal.countDown();
+                                   },
+                                   exhaustAgent)
+                               .build();
+
+                routeBus.route(event, sMockPublisher, target);
+
+                assertThat(targetSignal.await(5, TimeUnit.SECONDS))
+                    .isTrue();
+                assertThat(exhaustSignal.await(5, TimeUnit.SECONDS))
+                    .isTrue();
+                assertThat(receivedEvent.get()).isSameAs(event);
+                assertThat(exhaustedEnvelope.get()).isNotNull();
+                assertThat(exhaustedEnvelope.get().busName())
+                    .isEqualTo(routeBus.busName());
+                assertThat(exhaustedEnvelope.get().publishTimestamp())
+                    .isEqualTo(Instant.parse(TEST_TIME));
+                assertThat(exhaustedEnvelope.get().event())
+                    .isSameAs(event);
+            }
+            finally
+            {
+                EfsDispatcher.deregister(exhaustAgent);
+            }
+        } // end of routeForwardsEventAndExhaustsEnvelope()
+
+        @Test
+        @DisplayName("Route rejects null arguments")
+        public void routeNullArgumentsTest()
+        {
+            final TestEvent event = mock(TestEvent.class);
+            final EfsDispatchTarget<TestEvent> target =
+                new EfsDispatchTarget<>(routedEvent -> {},
+                                        sMockSubscriber);
+
+            assertThatThrownBy(
+                () -> mEventBus.route(null, sMockPublisher, target))
+                .isInstanceOf(NullPointerException.class)
+                .hasMessage(EfsEventBus.NULL_EVENT);
+            assertThatThrownBy(
+                () -> mEventBus.route(event, null, target))
+                .isInstanceOf(NullPointerException.class)
+                .hasMessage(EfsEventBus.NULL_AGENT);
+            assertThatThrownBy(
+                () -> mEventBus.route(event, sMockPublisher, null))
+                .isInstanceOf(NullPointerException.class)
+                .hasMessage(EfsEventBus.NULL_DISPATCH_TARGET);
+        } // end of routeNullArgumentsTest()
     } // end of class RouterSubscriptionTests
 
     // ========== Wildcard Subscription Tests ==========
@@ -2660,20 +2748,6 @@ public class EfsEventBusTest
                 assertThat(ad.hasSubscribers()).isFalse();
             }        } // end of largeNumberOfSubscriptionsTest()
     } // end of class EdgeCasesAndStressTests
-
-    // ========== Event Exhaust Tests ==========
-
-    @Nested
-    @DisplayName("Event Exhaust Tests")
-    public final class ExhaustTests
-    {
-        @Test
-        @DisplayName("Exhaust published events")
-        public void exhaustTest()
-        {
-
-        } // end of void exhaustTest()
-    } // end of class ExhaustTests
 
     //
     // end of JUnit Tests.

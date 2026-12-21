@@ -14,7 +14,7 @@
 // limitations under the License.
 //
 
-package org.efs.event;
+package org.efs.event.annotation;
 
 import java.lang.annotation.Documented;
 import java.lang.annotation.ElementType;

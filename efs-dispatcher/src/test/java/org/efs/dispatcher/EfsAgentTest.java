@@ -244,9 +244,11 @@ public class EfsAgentTest
         assertThat(agentInfo.getAgentName())
             .isEqualTo(EFS_AGENT_NAME);
         assertThat(agentInfo.getEventQueueSize())
-            .isEqualTo(EVENT_QUEUE_CAPACITY);
-        assertThat(agentInfo.getMinimumRunTime()).isZero();
-        assertThat(agentInfo.getMaximumRunTime()).isZero();
+            .isEqualTo(128L);
+        assertThat(agentInfo.getMinimumRunTime())
+            .isEqualTo(Long.MAX_VALUE);
+        assertThat(agentInfo.getMaximumRunTime())
+            .isEqualTo(Long.MIN_VALUE);
         assertThat(agentInfo.getTotalRunTime()).isZero();
         assertThat(agentInfo.getRunCount()).isZero();
         assertThat(agentInfo.getMissedDispatchCount()).isZero();

@@ -106,8 +106,8 @@ public final class DispatcherPerformanceTest
     //
 
     //
-    // NOTE: Turn off TRACE logging before running any of these
-    // performance tests.
+    // NOTE: Turn off TRACE logging in logback-text.xml before
+    // running any of these performance tests.
     //
 
     @Disabled

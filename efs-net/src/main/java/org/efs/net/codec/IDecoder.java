@@ -18,6 +18,7 @@ package org.efs.net.codec;
 
 import org.efs.net.EfsBuffer;
 import org.efs.net.EfsInputBuffer;
+import org.efs.net.exception.DecodeException;
 
 /**
  * Defines interface for extracting target Java object from given

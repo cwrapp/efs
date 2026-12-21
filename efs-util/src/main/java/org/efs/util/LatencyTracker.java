@@ -844,6 +844,17 @@ result in incrementing bucket delta deltaCount.
                                   "< bucketSize")
                     .throwException(LatencyTracker.class);
 
+            // If bucket max / bucket size is not evenly
+            // divisible, then bucket max is
+            // (floor(bucket max / bucket size)) * bucket size.
+            // This guarantees correct number of buckets.
+            if ((mBucketMax % mBucketSize) != 0)
+            {
+                mBucketMax =
+                    (Math.floorDiv(mBucketMax, mBucketSize ) *
+                     mBucketSize);
+            }
+
             return (new LatencyTracker(this));
         } // end of build()
     } // end of class Builder

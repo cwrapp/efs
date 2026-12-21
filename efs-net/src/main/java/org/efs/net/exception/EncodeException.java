@@ -14,9 +14,10 @@
 // limitations under the License.
 //
 
-package org.efs.net.codec;
+package org.efs.net.exception;
 
 import org.efs.net.EfsOutputBuffer;
+import org.efs.net.codec.IEncoder;
 
 /**
  * Thrown when attempt to

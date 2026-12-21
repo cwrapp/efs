@@ -966,6 +966,7 @@ public final class EfsEventBus
                           topicKey);
 
             retval = topic.advertise(sscb, publisher);
+
             mAdCreationCount.increment();
         }
         finally
@@ -1861,6 +1862,7 @@ public final class EfsEventBus
                                          pscb,
                                          ecb,
                                          subscriber);
+
             mSubCreationCount.increment();
         }
         finally
@@ -3463,37 +3465,49 @@ public final class EfsEventBus
             if (mInbox.offer(event))
             {
                 // No. Dispatch inbox event to agent.
-                EfsDispatcher.dispatch(
-                    () ->
-                    {
-                        final EfsEnvelope<E> latestEvent =
-                            mInbox.poll();
-
-                        // Make sure there is an event to
-                        // deliver.
-                        if (latestEvent != null)
-                        {
-                            final long agentTimestamp =
-                                mLogicalClock.get();
-                            final long eventTimestamp =
-                                latestEvent.logicalTimestamp();
-
-                            // Update agent logical clock based
-                            // on agent and event timestamps.
-                            mLogicalClock.set(
-                                Math.max(agentTimestamp,
-                                         eventTimestamp) + 1L);
-
-                            mCallback.accept(latestEvent);
-                        }
-                    },
-                    mAgent);
+                try
+                {
+                    EfsDispatcher.dispatch(this::inboxDispatch,
+                                           mAgent);
+                }
+                catch (Exception jex)
+                {
+                    sLogger.warn(
+                        "Failed to dispatch event to agent {}.",
+                        mAgent.name(),
+                        jex);
+                }
             }
         } // end of pubish(E)
 
         //
         // end of Abstract Method Implementations.
         //-------------------------------------------------------
+
+        /**
+         * Posts latest event to callback.
+         */
+        private void inboxDispatch()
+        {
+            final EfsEnvelope<E> latestEvent = mInbox.poll();
+
+            // Is there an event to deliver?
+            if (latestEvent != null)
+            {
+                final long agentTimestamp =
+                    mLogicalClock.get();
+                final long eventTimestamp =
+                    latestEvent.logicalTimestamp();
+
+                // Yes. Update agent logical clock based on agent
+                // and event timestamps.
+                mLogicalClock.set(
+                    Math.max(agentTimestamp,
+                             eventTimestamp) + 1L);
+
+                mCallback.accept(latestEvent);
+            }
+        } // end of inboxDispatch()
     } // end of class InboxSubscription
 
     /**

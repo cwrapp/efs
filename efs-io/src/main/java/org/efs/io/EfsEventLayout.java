@@ -36,9 +36,9 @@ import org.reflections.ReflectionUtils;
  * "getter " method information. This information includes the
  * full method name, return type, and {@link CQAttribute}
  * annotation. A "getter" method is one of two signatures:
- * "{@code &lt;return type&gt; getXXX()}" or
- * "{@code [bB]oolean isXXX()}" where "XXX" is the field name
- * (with first character in lower case).
+ * "{@code &lt;return type&gt; get<Field>()}" or
+ * "{@code [bB]oolean isField()}" where "Field" is the field
+ * name.
  * <p>
  * This class is used to generate
  * {@link com.googlecode.cqengine.attribute.Attribute CQEngine attribute}

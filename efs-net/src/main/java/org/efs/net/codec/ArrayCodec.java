@@ -21,12 +21,23 @@ import java.util.Objects;
 import javax.annotation.concurrent.ThreadSafe;
 import org.efs.net.EfsInputBuffer;
 import org.efs.net.EfsOutputBuffer;
+import org.efs.net.exception.DecodeException;
+import org.efs.net.exception.EncodeException;
 
 /**
- * Encodes, decodes array contain T type elements. Unlike other
- * codecs, {@link ArrayCodec#getCodec(Class, ICodec)} returns
- * a new {@code ArrayCodec} instance for array subtype and
- * subtype codec.
+ * Encodes, decodes array containing {@code T} type elements.
+ * Unlike other codecs,
+ * {@link ArrayCodec#getCodec(Class, ICodec)} and
+ * {@link ArrayCodec#getCodec(Class, ICodec, int)} return a new
+ * {@code ArrayCodec} instance for array subtype, subtype codec,
+ * and maximum allowed array size.
+ * <p>
+ * This codec only supports an homogenous array. That is, all
+ * elements are the same subtype and these elements may be
+ * encoded using the subtype codec. An array of type
+ * {@code Object[]} is discouraged as it is difficult to
+ * implement and error-prone.
+ * </p>
  *
  * @param <T> array subtype.
  * @param <C> subtype codec.
@@ -35,7 +46,7 @@ import org.efs.net.EfsOutputBuffer;
  */
 
 @ThreadSafe
-public class ArrayCodec<T, C extends ICodec<T>>
+public final class ArrayCodec<T, C extends ICodec<T>>
     implements ICodec<T[]>
 {
 //---------------------------------------------------------------
@@ -47,9 +58,9 @@ public class ArrayCodec<T, C extends ICodec<T>>
     //
 
     /**
-     * Array size is limited to {@value}.
+     * Array size is limited to {@value} by default.
      */
-    public static final int MAX_ARRAY_SIZE = 1_024;
+    public static final int DEFAULT_MAX_ARRAY_SIZE = 1_024;
 
     //
     // Exception messages.
@@ -71,6 +82,21 @@ public class ArrayCodec<T, C extends ICodec<T>>
         "subtypeCodec is null";
 
     /**
+     * If {@code info} argument is {@code null}, then a
+     * {@code NullPointerException} is thrown with message
+     * {@value}.
+     */
+    public static final String NULL_INFO = "info is null";
+
+    /**
+     * If a maximum allowed array size argument is &le; zero,
+     * then a {@code IllegalArgumentException} is thrown with
+     * message {@value}.
+     */
+    public static final String INVALID_MAX_ARRAY_SIZE =
+        "maxArraySize <= zero";
+
+    /**
      * If decoded array size is &lt; zero, then an
      * {@code DecodeException} is thrown with message {@value}.
      */
@@ -78,19 +104,19 @@ public class ArrayCodec<T, C extends ICodec<T>>
        "decoded size < zero";
 
     /**
-     * If array length is &gt; {@link #MAX_ARRAY_SIZE}, then an
+     * If array length is &gt; maximum allowed size, then an
      * {@code IllegalArgumentException} is thrown with message
      * {@value}.
      */
     public static final String ARRAY_TOO_BIG =
-        "array size > " + MAX_ARRAY_SIZE;
+        "array size > %,d";
 
     //-----------------------------------------------------------
     // Locals.
     //
 
     /**
-     * The list consists of this data type.
+     * Array consists of this data type.
      */
     private final Class<T> mSubType;
 
@@ -98,6 +124,12 @@ public class ArrayCodec<T, C extends ICodec<T>>
      * Codec used to encode, decode subtype.
      */
     private final C mSubTypeCodec;
+
+    /**
+     * This codec handle arrays that contains at most this many
+     * elements.
+     */
+    private final int mMaxArraySize;
 
 //---------------------------------------------------------------
 // Member methods.
@@ -108,15 +140,22 @@ public class ArrayCodec<T, C extends ICodec<T>>
     //
 
     /**
-     * Creates a new array codec instance for given subtype and
-     * its codec.
+     * Creates a new array codec instance for given subtype, its
+     * codec, and maximum allowed array size.
+     * @param subType array contains elements of this type.
+     * @param subTypeCodec codec used to encode, decode array
+     * elements.
+     * @param maxArraySize codes accepts arrays that are at
+     * most this many elements.
      */
     private ArrayCodec(final Class<T> subType,
-                       final C subTypeCodec)
+                       final C subTypeCodec,
+                       final int maxArraySize)
     {
         mSubType = subType;
         mSubTypeCodec = subTypeCodec;
-    } // end of ArrayCodec(Class, C)
+        mMaxArraySize = maxArraySize;
+    } // end of ArrayCodec(Class, C, int)
 
     //
     // end of Constructors.
@@ -127,20 +166,13 @@ public class ArrayCodec<T, C extends ICodec<T>>
     //
 
     /**
-     * {@inheritDoc}
-     */
-    @Override
-    public Class<?> encodedClass()
-    {
-        return (mSubType.arrayType());
-    } // end of encodedClass()
-
-    /**
      * Returns an array of configured type from given buffer.
      * @param buffer contains encoded array.
      * @return array extracted from {@code buffer}.
      * @throws DecodeException
-     * if encode array size exceeds {@link #MAX_ARRAY_SIZE}.
+     * if encoded array size is either &lt; zero, exceeds
+     * maximum allowed array size, or an array element decode
+     * fails.
      */
     @SuppressWarnings (value = "unchecked")
     @Override
@@ -165,14 +197,14 @@ public class ArrayCodec<T, C extends ICodec<T>>
             throw (new DecodeException(NEGATIVE_SIZE));
         }
 
-        if (size > MAX_ARRAY_SIZE)
+        if (size > mMaxArraySize)
         {
             throw (
                 new DecodeException(
                     String.format(
                         "encoded array size %,d > %,d",
                         size,
-                        MAX_ARRAY_SIZE)));
+                        mMaxArraySize)));
         }
 
         retval = (T[]) Array.newInstance(mSubType, size);
@@ -188,14 +220,24 @@ public class ArrayCodec<T, C extends ICodec<T>>
     } // end of decode(EfsInputBuffer)
 
     /**
+     * {@inheritDoc}
+     */
+    @Override
+    public Class<?> encodedClass()
+    {
+        return (mSubType.arrayType());
+    } // end of encodedClass()
+
+    /**
      * Encodes array elements to given buffer, returning
      * {@code buffer}.
      * @param value encode this array.
      * @param buffer encode to this buffer.
      * @return {@code buffer}.
      * @throws EncodeException
-     * if {@code value.length} &gt; {@link #MAX_ARRAY_SIZE} or
-     * array exceeds {@code buffer} capacity.
+     * if {@code value.length} &gt; maximum allowed array size,
+     * array exceeds {@code buffer} capacity, or an element
+     * encode fails.
      */
     @Override
     public EfsOutputBuffer encode(final T[] value,
@@ -204,9 +246,12 @@ public class ArrayCodec<T, C extends ICodec<T>>
         final int size = value.length;
         int index;
 
-        if (size > MAX_ARRAY_SIZE)
+        if (size > mMaxArraySize)
         {
-            throw (new EncodeException(ARRAY_TOO_BIG));
+            throw (
+                new EncodeException(
+                    String.format(
+                        ARRAY_TOO_BIG, mMaxArraySize)));
         }
 
         try
@@ -216,7 +261,8 @@ public class ArrayCodec<T, C extends ICodec<T>>
         catch (Exception jex)
         {
             throw (
-                new EncodeException("Array encode failed", jex));
+                new EncodeException(
+                    "array size encode failed", jex));
         }
 
         for (index = 0; index < size; ++index)
@@ -236,8 +282,9 @@ public class ArrayCodec<T, C extends ICodec<T>>
     //
 
     /**
-     * Returns new array codec for given array subtype and
-     * subtype codec.
+     * Returns new array codec for given array subtype, subtype
+     * codec, and
+     * {@link #DEFAULT_MAX_ARRAY_SIZE default maximum array size}.
      * @param <T> array elements are of this type.
      * @param <C> codec used to encode, decode elements.
      * @param subtype array element class.
@@ -251,12 +298,45 @@ public class ArrayCodec<T, C extends ICodec<T>>
     public static <T, C extends ICodec<T>> ArrayCodec<T, C> getCodec(final Class<T> subtype,
                                                                      final C subtypeCodec)
     {
+        return (getCodec(subtype,
+                         subtypeCodec,
+                         DEFAULT_MAX_ARRAY_SIZE));
+    } // end of getCodec(Class, C)
+
+    /**
+     * Returns new array codec for given array subtype, subtype
+     * codec, and maximum allowed array size.
+     * @param <T> array elements are of this type.
+     * @param <C> codec used to encode, decode elements.
+     * @param subtype array element class.
+     * @param subtypeCodec array element codec.
+     * @param maxArraySize maximum allowed array size.
+     * @return new array codec for given subtype, codec, and
+     * maximum allowed size.
+     * @throws NullPointerException
+     * if either {@code subtype} or {@code subtypeCodec} is
+     * {@code null}.
+     * @throws IllegalArgumentException
+     * if {@code maxArraySize} &le; zero.
+     */
+    public static <T, C extends ICodec<T>> ArrayCodec<T, C> getCodec(final Class<T> subtype,
+                                                                     final C subtypeCodec,
+                                                                     final int maxArraySize)
+    {
         Objects.requireNonNull(subtype, NULL_SUBTYPE);
         Objects.requireNonNull(subtypeCodec, NULL_SUBTYPE_CODEC);
 
-        return (new ArrayCodec<>(subtype, subtypeCodec));
-    } // end of getCodec(Class, C)
+        if (maxArraySize <= 0)
+        {
+            throw (
+                new IllegalArgumentException(
+                    INVALID_MAX_ARRAY_SIZE));
+        }
 
+        return (
+            new ArrayCodec<>(
+                subtype, subtypeCodec, maxArraySize));
+    } // end of getCodec(Class, C, int)
     //
     // end of Get Methods.
     //-----------------------------------------------------------

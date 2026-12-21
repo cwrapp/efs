@@ -20,6 +20,7 @@ import jakarta.annotation.Nullable;
 import javax.annotation.concurrent.Immutable;
 import org.efs.dispatcher.EfsDispatchTarget;
 import org.efs.event.IEfsEvent;
+import org.efs.event.annotation.EfsEventInfo;
 
 /**
  * Used to measure event dispatch and processing delta within a
@@ -29,6 +30,7 @@ import org.efs.event.IEfsEvent;
  */
 
 @Immutable
+@EfsEventInfo(eventId = 2345, eventVersion = 0x000801)
 public final class PerformanceEvent
     implements IEfsEvent
 {
@@ -41,19 +43,19 @@ public final class PerformanceEvent
     //
 
     /**
-     * Performance event index.
+     * Performance event mIndex.
      */
-    public final int index;
+    private final int mIndex;
 
     /**
      * When event was posted to dispatcher.
      */
-    public final long nanotime;
+    private final long mNanotime;
 
     /**
      * Used by reply ponger.
      */
-    @Nullable public final EfsDispatchTarget<EfsEnvelope<PerformanceEvent>> reply;
+    @Nullable private final EfsDispatchTarget<EfsEnvelope<PerformanceEvent>> mReply;
 
 //---------------------------------------------------------------
 // Member methods.
@@ -67,9 +69,9 @@ public final class PerformanceEvent
                             final long nanotime,
                             @Nullable final EfsDispatchTarget<EfsEnvelope<PerformanceEvent>> reply)
     {
-        this.index = index;
-        this.nanotime = nanotime;
-        this.reply = reply;
+        mIndex = index;
+        mNanotime = nanotime;
+        mReply = reply;
     } // end of PerformanceEvent(int, long, EfsDispatchTarget<>)
 
     //
@@ -84,11 +86,35 @@ public final class PerformanceEvent
     public String toString()
     {
         return (String.format("[index=%,d, nanotime=%,d]",
-                              index,
-                              nanotime));
+                              mIndex,
+                              mNanotime));
     } // end of toString()
 
     //
     // end of Object Method Overrides.
+    //-----------------------------------------------------------
+
+    //-----------------------------------------------------------
+    // Get Methods.
+    //
+
+    public int getIndex()
+    {
+        return (mIndex);
+    } // end of getIndex()
+
+    public long getNanotime()
+    {
+        return (mNanotime);
+    } // end of getNanotime()
+
+    @Nullable
+    public EfsDispatchTarget<EfsEnvelope<PerformanceEvent>> getReply()
+    {
+        return (mReply);
+    } // end of getReply()
+
+    //
+    // end of Get Methods.
     //-----------------------------------------------------------
 } // end of class PerformanceEvent

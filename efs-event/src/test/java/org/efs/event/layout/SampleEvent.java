@@ -22,10 +22,10 @@ import java.util.List;
 import java.util.Objects;
 import net.sf.eBus.util.ValidationException;
 import net.sf.eBus.util.Validator;
-import org.efs.event.EfsCollectionInfo;
-import org.efs.event.EfsStringInfo;
+import org.efs.event.annotation.EfsCollectionInfo;
 import org.efs.event.IEfsEvent;
 import org.efs.event.IEfsEventBuilder;
+import org.efs.event.annotation.EfsStringInfo;
 
 
 /**

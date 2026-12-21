@@ -28,21 +28,29 @@ import jakarta.annotation.Nullable;
 import java.io.File;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.Deque;
 import java.util.Formatter;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import net.sf.eBus.util.ValidationException;
 import net.sf.eBus.util.Validator;
-import org.efs.dispatcher.EfsDispatcherThreadAbstract .DispatcherThreadStats;
+import org.efs.dispatcher.AgentStatusEvent.RegistrationStatus;
+import org.efs.dispatcher.EfsDispatcherThreadAbstract.DispatcherThreadStats;
 import org.efs.dispatcher.config.EfsDispatcherConfig;
-import org.efs.dispatcher.config.EfsDispatchersConfig;
+import org.efs.dispatcher.config .EfsDispatchersConfig;
 import org.efs.dispatcher.config.ThreadAffinityConfig;
 import org.efs.dispatcher.config.ThreadType;
 import org.efs.event.IEfsEvent;
@@ -248,6 +256,58 @@ public final class EfsDispatcher
     //-----------------------------------------------------------
     // Constants.
     //
+
+    /**
+     * Thread name format consists of:
+     * <ul>
+     *   <li>
+     *     thread type ("hot" or "cold"),
+     *   </li>
+     *   <li>
+     *     thread index, and
+     *   </li>
+     *   <li>
+     *     dispatcher name.
+     *   </li>
+     * </ul>
+     */
+    public static final String THREAD_NAME_FORMAT =
+        "[[%s-%d]%s]";
+
+    /**
+     * Hot thread type. Means thread either busy spin, parking
+     * spin, or yielding spin.
+     */
+    public static final String HOT_THREAD = "Hot";
+
+    /**
+     * Cold thread type. Means thread is blocking.
+     */
+    public static final String COLD_THREAD = "Cold";
+
+    /**
+     * Thread which checks for ready agents not on run queue is
+     * named "[Cold-0]agent-monitor". This thread is not
+     * associated with any {@code EfsDispatcher} instance.
+     */
+    public static final String MONITOR_THREAD_NAME =
+        String.format(THREAD_NAME_FORMAT,
+                      COLD_THREAD,
+                      0,
+                      "agent-monitor");
+
+    /**
+     * Check for ready agents not on run queue every {@value}
+     * milliseconds.
+     */
+    public static final long MONITOR_DELAY = 100; // millis
+
+    /**
+     * Run-ready agent monitory {@code MONITOR_DELAY} is in
+     * milliseconds.
+     */
+    public static final TimeUnit MONITOR_UNIT =
+        TimeUnit.MILLISECONDS;
 
     //
     // Default values.
@@ -589,6 +649,21 @@ public final class EfsDispatcher
     public static final String PINNED_AGENT =
        "%s is pinned to dispatcher, cannot de-register";
 
+    /**
+     * {@code NullPointerException} for a null agent names list
+     * has message {@value}.
+     */
+    public static final String NULL_AGENT_NAMES =
+        "agentNames is null";
+
+    /**
+     * A crash identifier &lt; zero results in a thrown
+     * {@code IllegalArgumentException} where message is
+     * {@value}.
+     */
+    public static final String INVALID_CRASH_ID =
+        "crashId < zero";
+
     //-----------------------------------------------------------
     // Statics.
     //
@@ -608,12 +683,62 @@ public final class EfsDispatcher
         new ConcurrentHashMap<>();
 
     /**
+     * Maps agent name to its registration status listeners.
+     * Listeners must be stored here rather than in
+     * {@link EfsAgentAbstract} because a listener may be
+     * registered prior to agent registration - which creates
+     * the efs agent instance.
+     */
+    private static final Map<String,
+                             Deque<EfsDispatchTarget<AgentStatusEvent>>> sStatusListeners =
+        new ConcurrentHashMap<>();
+
+    /**
+     * Single-thread scheduled executor service named
+     * {@link #MONITOR_THREAD_NAME}.
+     */
+    private static final ScheduledExecutorService sTimerService;
+
+    /**
+     * When executed, checks for agents which are ready to run
+     * but not posted to run queue. These agents are then posted
+     * to run queue.
+     * <p>
+     * This timer runs for the JDK duration.
+     * </p>
+     */
+    private static ScheduledFuture<?> sMonitorTimer;
+
+    /**
      * Logging subsystem interface. Must use slf4j Logger and
      * not {@code AsyncLogger] due to {@code AsyncLogger} being
      * dependent on {@code EfsDispatcher}.
      */
     private static final Logger sLogger =
         LoggerFactory.getLogger(EfsDispatcher.class);
+
+    // Class static initialization.
+    static
+    {
+        sTimerService =
+            Executors.newSingleThreadScheduledExecutor(
+                EfsDispatcher::createMonitorThread);
+
+        sLogger.trace(
+            "Scheduling monitor timer to run every {} {}.",
+            MONITOR_DELAY,
+            MONITOR_UNIT);
+
+        sMonitorTimer =
+            sTimerService.scheduleAtFixedRate(
+                EfsDispatcher::checkForReadyAgents,
+                MONITOR_DELAY,
+                MONITOR_DELAY,
+                MONITOR_UNIT);
+
+        sLogger.trace("Monitor timer state {}.",
+                      sMonitorTimer.state());
+    } // end of class static initialization.
 
     //-----------------------------------------------------------
     // Locals.
@@ -1181,8 +1306,9 @@ public final class EfsDispatcher
      * if either {@code task}, {@code agent}, or agent name is
      * {@code null}.
      * @throws IllegalStateException
-     * if {@code agent}'s event queue is full preventing
-     * {@code task} from being enqueued.
+     * if {@code agent} is not registered with a dispatcher or
+     * agent's event queue is full preventing {@code task} from
+     * being enqueued.
      *
      * @see #register(IEfsAgent, String)
      * @see #dispatch(Consumer, IEfsEvent, IEfsAgent)
@@ -1198,7 +1324,25 @@ public final class EfsDispatcher
         Objects.requireNonNull(agent.name(), MISSING_AGENT_NAME);
 
         efsAgent = validateAgentDispatch(agent);
-        efsAgent.dispatch(task);
+
+        try
+        {
+            efsAgent.dispatch(
+                new RunnableTask(task, agent.name()));
+        }
+        catch (IllegalStateException statex)
+        {
+            // Agent is crashed due to event queue overflow.
+            // Forward the crash status, then re-throw. The crash
+            // task will de-register this agent after cleanup.
+            if (!(efsAgent instanceof EfsAgentPinned))
+            {
+                forwardStatus(
+                    agent.name(), RegistrationStatus.CRASHED);
+            }
+
+            throw (statex);
+        }
     } // end of dispatch(Runnable, IEfsAgent)
 
     /**
@@ -1226,11 +1370,13 @@ public final class EfsDispatcher
     public static void deregister(final IEfsAgent agent)
     {
         final EfsAgentAbstract efsAgent;
+        final String agentName;
 
         Objects.requireNonNull(agent, NULL_AGENT);
         validateAgentName(agent);
 
-        efsAgent = sAgents.get(agent.name());
+        agentName = agent.name();
+        efsAgent = sAgents.get(agentName);
 
         // Ignore un-registered efs agent.
         if (efsAgent != null)
@@ -1242,14 +1388,96 @@ public final class EfsDispatcher
                 throw (
                     new IllegalStateException(
                         String.format(
-                            PINNED_AGENT, agent.name())));
+                            PINNED_AGENT, agentName)));
             }
 
             // Remove from agents map and mark as de-registered.
-            sAgents.remove(agent.name());
+            sAgents.remove(agentName);
             efsAgent.deregister();
+
+            // Inform agent status listeners that agent is now
+            // de-registered.
+            forwardStatus(
+                agentName, RegistrationStatus.DEREGISTERED);
         }
     } // end of deregister(IEfsAgent)
+
+    /**
+     * Adds registration listener for agents named in the given
+     * list and reports each agent's current registration status.
+     * @param agentNames listen to registration status change for
+     * these named agents.
+     * @param target post {@link AgentStatusEvent}s to this
+     * dispatch target.
+     * @throws NullPointerException
+     * if either {@code agentNames} or {@code target} is
+     * {@code null}.
+     * @throws IllegalArgumentException
+     * if {@code agentNames} contains an invalid agent name.
+     */
+    public static void addStatusListener(final List<String> agentNames,
+                                         final EfsDispatchTarget<AgentStatusEvent> target)
+    {
+        Deque<EfsDispatchTarget<AgentStatusEvent>> listeners;
+        RegistrationStatus status;
+
+        Objects.requireNonNull(agentNames, NULL_AGENT_NAMES);
+        Objects.requireNonNull(target, NULL_DISPATCH_TARGET);
+        validateAgentNames(agentNames);
+
+        for (String n : agentNames)
+        {
+            listeners =
+                sStatusListeners.computeIfAbsent(
+                    n,
+                    t -> new ConcurrentLinkedDeque<>());
+
+            // Is this target already in the list?
+            if (!listeners.contains(target))
+            {
+                // No. Add listener to list.
+                listeners.addLast(target);
+
+                // Report agent's current registration status to
+                // listener.
+                status = (sAgents.containsKey(n) ?
+                          RegistrationStatus.REGISTERED :
+                          RegistrationStatus.UNKNOWN);
+                target.dispatch(new AgentStatusEvent(n, status));
+            }
+        }
+    } // end of addStatusListener(List<>, EfsDispatchTarget)
+
+    /**
+     * Removes registration listener for agents named in the
+     * given list.
+     * @param agentNames remove listener from these named agents.
+     * @param target remove this listener callback target.
+     * @throws NullPointerException
+     * if either {@code agentNames} or {@code target} is
+     * {@code null}.
+     * @throws IllegalArgumentException
+     * if {@code agentNames} contains an invalid agent name.
+     */
+    public static void removeStatusListener(final List<String> agentNames,
+                                            final EfsDispatchTarget<AgentStatusEvent> target)
+    {
+        Deque<EfsDispatchTarget<AgentStatusEvent>> listeners;
+
+        Objects.requireNonNull(agentNames, NULL_AGENT_NAMES);
+        Objects.requireNonNull(target, NULL_DISPATCH_TARGET);
+        validateAgentNames(agentNames);
+
+        for (String n : agentNames)
+        {
+            listeners = sStatusListeners.get(n);
+
+            if (listeners != null)
+            {
+                listeners.remove(target);
+            }
+        }
+    } // end of removeStatusListener(List<>, EfsDispatchTarget)
 
     /**
      * Returns a new dispatcher configuration builder. It is
@@ -1407,6 +1635,17 @@ public final class EfsDispatcher
     @VisibleForTesting
     /* package */ static void stopDispatchers()
     {
+        sLogger.trace("Stopping all dispatchers.");
+
+        // Stop monitor thread.
+        if (sMonitorTimer != null)
+        {
+            sLogger.trace("Stopping agent monitor.");
+
+            sMonitorTimer.cancel(false);
+            sMonitorTimer = null;
+        }
+
         for (IEfsDispatcher d : sDispatchers.values())
         {
             if (d instanceof EfsDispatcher efsDispatcher)
@@ -1508,6 +1747,7 @@ public final class EfsDispatcher
 
         try
         {
+            final String agentName = agent.name();
             final EfsAgentPinned.Builder agentBuilder =
                 EfsAgentPinned.builder();
             final EfsAgentPinned pinnedAgent =
@@ -1522,7 +1762,7 @@ public final class EfsDispatcher
 
             // Pinned agent is automatically registered with this
             // dispatcher.
-            sAgents.put(agent.name(), pinnedAgent);
+            sAgents.put(agentName, pinnedAgent);
 
             mThreads[0] = threadBuilder.threadName(threadName)
                                        .threadType(mThreadType)
@@ -1540,12 +1780,17 @@ public final class EfsDispatcher
                     agentStartSignal.await();
                 }
                 catch (InterruptedException interrupt)
-                {}
+                {
+                    (Thread.currentThread()).interrupt();
+                }
             }
 
             if (mThreads[0].isRunning())
             {
                 mState = DispatcherState.STARTED;
+
+                forwardStatus(
+                    agentName, RegistrationStatus.REGISTERED);
             }
             else
             {
@@ -1581,6 +1826,26 @@ public final class EfsDispatcher
     } // end of startupPinned(IEfsAgent)
 
     /**
+     * Validates that {@code names} contains only valid agent
+     * names.
+     * @param names agent names list.
+     * @throws IllegalArgumentException
+     * if any of the agent names in {@code names} is invalid.
+     */
+    private static void validateAgentNames(final List<String> names)
+    {
+        for (String n : names)
+        {
+            if (Strings.isNullOrEmpty(n) || n.isBlank())
+            {
+                throw (
+                    new IllegalArgumentException(
+                        MISSING_AGENT_NAME));
+            }
+        }
+    } // end of validateAgentNames(List<>)
+
+    /**
      * Validates that {@code agent} has a non-{@code null},
      * non-empty, non-blank name. This method is called for
      * effect only.
@@ -1593,7 +1858,6 @@ public final class EfsDispatcher
     {
         final String agentName = agent.name();
 
-        //
         if (Strings.isNullOrEmpty(agentName) ||
             agentName.isBlank())
         {
@@ -1709,6 +1973,9 @@ public final class EfsDispatcher
                     agentName +
                     "\" currently registered"));
         }
+
+        // Report this agent is now registered.
+        forwardStatus(agentName, RegistrationStatus.REGISTERED);
     } // end of doRegister(IEfsAgent, EfsDispatcher)
 
     /**
@@ -1754,10 +2021,10 @@ public final class EfsDispatcher
     {
         final String temperature =
             (mThreadType == ThreadType.BLOCKING ?
-             "Cold" :
-             "Hot");
+             COLD_THREAD :
+             HOT_THREAD);
 
-        return (String.format("[[%s-%d]%s]",
+        return (String.format(THREAD_NAME_FORMAT,
                               temperature,
                               index,
                               mDispatcherName));
@@ -1841,6 +2108,7 @@ public final class EfsDispatcher
 
         builder.dispatcherType(DispatcherType.EFS)
                .threadType(threadType)
+               .priority(dc.getPriority())
                .numThreads(dc.getNumThreads());
 
         if (threadType == ThreadType.SPINPARK ||
@@ -1860,6 +2128,94 @@ public final class EfsDispatcher
                .runQueueCapacity(dc.getRunQueueCapacity())
                .build();
     } // end of createDispatcher(EfsDispatcherConfig)
+
+    /**
+     * Creates a new {@code ScheduledExecutorService} daemon
+     * thread named {@link #MONITOR_THREAD_NAME}.
+     * @param task scheduled executor task.
+     * @return scheduled executor thread.
+     */
+    private static Thread createMonitorThread(final Runnable task)
+    {
+        final Thread retval =
+            new Thread(task, MONITOR_THREAD_NAME);
+
+        retval.setDaemon(true);
+
+        sLogger.trace("Created {} thread.", MONITOR_THREAD_NAME);
+
+        return (retval);
+    } // end of createMonitorThread(Runnable)
+
+    /**
+     * This method is executed when {@link #sMonitorTimer}
+     * expires. Iterates on {@link #sAgents} looking for agents
+     * ready to run (event queue is not empty) but is not on its
+     * run queue. This occurs when attempt to place agent on run
+     * queue failed due to queue being full.
+     */
+    private static void checkForReadyAgents()
+    {
+        final List<EfsAgentAbstract> agents =
+            ImmutableList.copyOf(sAgents.values());
+
+        sLogger.trace("Checking for ready agents unable to run.");
+
+        // Iterate over a copy of the agent list in case it
+        // changes during this check.
+        agents.stream()
+               // Is the agent ready to run but not on run queue?
+              .filter(a -> (a.getAndClearRunQueueWaitFlag()))
+              // Yes. Place this agent on its run queue.
+              // Note: only an EfsAgent returns true so it is OK
+              // to downcast here.
+              .forEachOrdered(
+                  a -> ((EfsAgent) a).postToRunQueue());
+    } // end of checkForReadyAgents()
+
+    /**
+     * Forwards update to named agent's registration status to
+     * all agent's status listeners. If a listener is unable to
+     * accept the event, it is removed from the listener list.
+     * @param agentName status update applies to this agent.
+     * @param status agent's new status.
+     */
+    private static void forwardStatus(final String agentName,
+                                      final RegistrationStatus status)
+    {
+        final Deque<EfsDispatchTarget<AgentStatusEvent>> listeners =
+            sStatusListeners.get(agentName);
+
+        // Are there any listeners for this agent?
+        if (listeners != null && !listeners.isEmpty())
+        {
+            final AgentStatusEvent event =
+                new AgentStatusEvent(agentName, status);
+            final Iterator<EfsDispatchTarget<AgentStatusEvent>> lIt =
+                listeners.iterator();
+            EfsDispatchTarget<AgentStatusEvent> listener;
+
+            while (lIt.hasNext())
+            {
+                listener = lIt.next();
+
+                try
+                {
+                    listener.dispatch(event);
+                }
+                catch (IllegalStateException statex)
+                {
+                    sLogger.warn(
+                        "{} event dispatch failure; removing status listener.",
+                        (listener.agent()).name(),
+                        statex);
+
+                    lIt.remove();
+                }
+            }
+        }
+        // Else noo listeners.
+    } // end of fowardStatus(String, RegistrationStatus)
 
 //---------------------------------------------------------------
 // Inner classes.
@@ -3228,4 +3584,86 @@ import org.efs.dispatcher.config.ThreadType;
                         (int) (mCount * percentile))));
         } // end of calculateIndex(double)
     } // end of class AgentStats
+
+    /**
+     * Task used to execute a user-provided {@code Runnable}.
+     * Any exception thrown by the user task is caught and
+     * logged. This protects the dispatcher thread against
+     * exceptions flowing out of the {@code run} method and
+     * terminating the thread.
+     */
+    private static final class RunnableTask
+        implements Runnable
+    {
+    //-----------------------------------------------------------
+    // Member data.
+    //
+
+        //-------------------------------------------------------
+        // Locals.
+        //
+
+        /**
+         * The actual task executed on the dispatcher thread.
+         */
+        private final Runnable mUserTask;
+
+        /**
+         * Name of parent dispatcher creating this task. Used for
+         * logging purposes only.
+         */
+        private final String mAgentName;
+
+    //-----------------------------------------------------------
+    // Member methods.
+    //
+
+        //-------------------------------------------------------
+        // Constructors.
+        //
+
+        /**
+         * Creates an dispatcher task encapsulating the user
+         * task.
+         * @param task encapsulate this user task.
+         * @param agentName name of agent running this task.
+         */
+        private RunnableTask(@Nonnull final Runnable task,
+                             final String agentName)
+        {
+            mUserTask = task;
+            mAgentName = agentName;
+        } // end of RunnableTask(Runnable, String)
+
+        //
+        // end of Constructors.
+        //-------------------------------------------------------
+
+        //-------------------------------------------------------
+        // Runnable Interface Implementation.
+        //
+
+        /**
+         * Execute user task, catching any event thrown by the
+         * user task and logging it.
+         */
+        @Override
+        public void run()
+        {
+            try
+            {
+                mUserTask.run();
+            }
+            catch (Exception jex)
+            {
+                sLogger.warn(
+                    "{}: exception when running user task.",
+                    mAgentName);
+            }
+        } // end of run()
+
+        //
+        // end of Runnable Interface Implementation.
+        //-------------------------------------------------------
+    } // end of class RunnableTask
 } // end of class EfsDispatcher

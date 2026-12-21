@@ -27,6 +27,7 @@ import javax.annotation.concurrent.Immutable;
 import net.sf.eBus.util.ValidationException;
 import net.sf.eBus.util.Validator;
 import org.efs.event.IEfsEvent;
+import org.jctools.queues.MessagePassingQueue;
 import org.jctools.queues.atomic.MpmcAtomicArrayQueue;
 import org.jctools.queues.atomic.MpscAtomicArrayQueue;
 import org.jctools.util.Pow2;
@@ -76,7 +77,12 @@ import org.slf4j.LoggerFactory;
          * completed, agent is placed back on the run queue
          * if it has pending events.
          */
-        RUNNING
+        RUNNING,
+
+        /**
+         * efs agent crashed due to event queue overflow.
+         */
+        CRASHED
     } // end of enum RunState
 
 //---------------------------------------------------------------
@@ -219,8 +225,8 @@ import org.slf4j.LoggerFactory;
         mRunState = RunState.IDLE;
 
         mQueueSize = new LongAdder();
-        mMinimumRunTime = new AtomicLong();
-        mMaximumRunTime = new AtomicLong();
+        mMinimumRunTime = new AtomicLong(Long.MAX_VALUE);
+        mMaximumRunTime = new AtomicLong(Long.MIN_VALUE);
         mTotalRunTime = new LongAdder();
         mRunCount = new LongAdder();
         mMissedDispatchCount = new LongAdder();
@@ -235,11 +241,18 @@ import org.slf4j.LoggerFactory;
     //
 
     /**
-     * Process events or tasks on agent event queue, returning
-     * total number of events processed by this method call.
-     * @return number of events processed by this method call.
+     * Returns {@code true} if agent event queue is not empty
+     * and is also <em>not</em> posted to run queue. This means
+     * the agent is ready to run but cannot be run. This will
+     * happen if the run queue is full when attempting to post
+     * agent to run queue.
+     * <p>
+     * Returns {@code false} if this is not the case.
+     * </p>
+     * @return {@code true} if agent has events to process but
+     * is not posted to run queue.
      */
-    /* package */ abstract int processEvents();
+    /* package */ abstract boolean getAndClearRunQueueWaitFlag();
 
     //
     // end of Abstract Method Declarations.
@@ -527,12 +540,16 @@ Ponger
         // Is the event queue full?
         if (!mEvents.offer(task))
         {
+            // Mark this agent as crashed. Clear queue and
+            // enqueue method to execute crash tasks.
             throw (
                 new IllegalStateException(
                     String.format(
-                        "failed to add %s task to %s event queue; task will not be run",
+                        "failed to add %s task to %s event queue (size %,d, capacity %,d); task will not be run",
                         (task.getClass()).getSimpleName(),
-                        mAgent.name())));
+                        mAgent.name(),
+                        mQueueSize.sum(),
+                        ((MessagePassingQueue<?>) mEvents).capacity())));
         }
         // This agent has at least one event to run so put it on
         // the dispatcher run queue.
@@ -552,9 +569,7 @@ Ponger
         if (runTime > 0L)
         {
             mMinimumRunTime.updateAndGet(
-                prev -> (prev == 0L ?
-                         runTime :
-                         Math.min(prev, runTime)));
+                prev -> Math.min(prev, runTime));
             mMaximumRunTime.updateAndGet(
                 prev -> Math.max(prev, runTime));
 
@@ -1142,7 +1157,7 @@ Ponger
         //-------------------------------------------------------
 
         //-------------------------------------------------------
-        // Runnable Interface Impelementation.
+        // Runnable Interface Implementation.
         //
 
         /**
@@ -1166,7 +1181,7 @@ Ponger
         } // end of run()
 
         //
-        // end of Runnable Interface Impelementation.
+        // end of Runnable Interface Implementation.
         //-------------------------------------------------------
     } // end of class EventTask
 } // end of class EfsAgentAbstract

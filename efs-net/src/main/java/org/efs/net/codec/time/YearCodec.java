@@ -20,8 +20,8 @@ import java.time.Year;
 import javax.annotation.concurrent.ThreadSafe;
 import org.efs.net.EfsInputBuffer;
 import org.efs.net.EfsOutputBuffer;
-import org.efs.net.codec.DecodeException;
-import org.efs.net.codec.EncodeException;
+import org.efs.net.exception.DecodeException;
+import org.efs.net.exception.EncodeException;
 import org.efs.net.codec.ICodec;
 
 /**

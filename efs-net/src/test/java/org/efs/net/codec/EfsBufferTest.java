@@ -141,12 +141,16 @@ public class EfsBufferTest
         {
             final UnsafeBuffer buffer = mBuffer;
             final int offset = 0;
+            final int length = 10;
             final EfsInputBuffer efsBuffer =
-                EfsInputBuffer.wrap(offset, 10, buffer);
+                EfsInputBuffer.wrap(offset, length, buffer);
 
             assertThat(efsBuffer).isNotNull();
             assertThat(efsBuffer.offset()).isEqualTo(offset);
             assertThat(efsBuffer.buffer()).isSameAs(buffer);
+            assertThat(efsBuffer.minOffset()).isEqualTo(offset);
+            assertThat(efsBuffer.maxOffset())
+                .isEqualTo((offset + length) - 1);
         } // end of wrapSuccess()
     } // end of class ReadOnlyBufferTests
 
@@ -177,6 +181,18 @@ public class EfsBufferTest
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage(EfsBuffer.NEGATIVE_OFFSET);
         } // end of wrapNegativeOffset()
+
+        @Test
+        public void wrapOffsetTooBig()
+        {
+            final UnsafeBuffer buffer = mBuffer;
+            final int offset = BUFFER_SIZE;
+
+            assertThatThrownBy(
+                () -> EfsOutputBuffer.wrap(offset, buffer))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(EfsBuffer.OFFSET_TOO_LARGE);
+        } // end of wrapOffsetTooBig()
 
         @Test
         public void wrapSuccess()
@@ -235,7 +251,7 @@ public class EfsBufferTest
             offsetIn = writeBuffer.offset();
 
             readBuffer =
-                EfsInputBuffer.wrap(0, offsetIn, mBuffer);
+                EfsInputBuffer.wrap(0, (offsetIn + 1), mBuffer);
             boolOut = readBuffer.getBoolean();
             bOut = readBuffer.getByte();
             cOut = readBuffer.getChar();
@@ -276,7 +292,7 @@ public class EfsBufferTest
             offsetIn = writeBuffer.offset();
 
             readBuffer =
-                EfsInputBuffer.wrap(0, offsetIn, mBuffer);
+                EfsInputBuffer.wrap(0, (offsetIn + 1), mBuffer);
             readBuffer.getBytes(aOut);
             offsetOut = readBuffer.offset();
 

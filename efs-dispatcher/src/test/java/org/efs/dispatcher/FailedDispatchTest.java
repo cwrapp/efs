@@ -218,9 +218,84 @@ public class FailedDispatchTest
         {}
     } // end of taskThrowsException()
 
+    @Test
+    public void monitorRetriesRunnableNotPlacedOnRunQueue()
+        throws InterruptedException
+    {
+        final CountDownLatch agent0Task =
+            new CountDownLatch(1);
+        final CountDownLatch agent1Task =
+            mBadAgent.doneSignal();
+        final CountDownLatch badAgentTask =
+            mBadAgent.doneSignal();
+        final CountDownLatch releaseBlockingTask =
+            new CountDownLatch(1);
+
+        // Dispatch a task to mAgent0 and have that agent hang.
+        // Then post a tasks to mAgent1 and mBadAgent which
+        // results in mBadAgent not being posted to run queue due
+        // to run queue being size one. Then release mAgent0.
+        // This allows mAgent1 to execute its task and mBadAgent
+        // to be enqueued.
+        EfsDispatcher.dispatch(
+            () ->
+            {
+                agent0Task.countDown();
+
+                try
+                {
+                    releaseBlockingTask.await();
+                }
+                catch (InterruptedException interrupt)
+                {
+                    Thread.currentThread().interrupt();
+                }
+            },
+            mAgent0);
+        EfsDispatcher.dispatch(
+            () -> agent1Task.countDown(), mAgent1);
+        EfsDispatcher.dispatch(
+            () -> badAgentTask.countDown(), mBadAgent);
+
+        // Verify that mBadAgent missed being place on run queue.
+        final EfsAgent.AgentStats targetStats =
+            findAgentStats(mBadAgent.name());
+
+        assertThat(targetStats).isNotNull();
+        assertThat(targetStats.getMissedDispatchCount())
+            .isGreaterThanOrEqualTo(1L);
+
+        // Release mAgent1 and wait for all agents tasks to
+        // complete.
+        releaseBlockingTask.countDown();
+        assertThat(agent0Task.await(2L, TimeUnit.SECONDS))
+            .isTrue();
+        assertThat(agent1Task.await(2L, TimeUnit.SECONDS))
+            .isTrue();
+        assertThat(badAgentTask.await(2L, TimeUnit.SECONDS))
+            .isTrue();
+        assertThat(findAgentStats(mBadAgent.name()).getMissedDispatchCount())
+            .isGreaterThanOrEqualTo(1L);
+        assertThat(EfsDispatcher.isRegistered(mBadAgent)).isTrue();
+    } // end of monitorRetriesRunnableNotPlacedOnRunQueue()
+
     //
     // end of JUnit Tests.
     //-----------------------------------------------------------
+
+    private static EfsAgent.AgentStats findAgentStats(
+        final String agentName)
+    {
+        for (EfsAgent.AgentStats stats : EfsAgent.runTimeStats())
+        {
+            if (stats.getAgentName().equals(agentName))
+            {
+                return (stats);
+            }
+        }
+
+        return (null);
+    } // end of findAgentStats(String)
 
 //---------------------------------------------------------------
 // Inner classes.
@@ -274,6 +349,7 @@ public class FailedDispatchTest
         // Event Methods.
         //
 
+        @SuppressWarnings({"unused"})
         private void onEvent(final TestEvent event)
         {}
 
@@ -345,6 +421,7 @@ public class FailedDispatchTest
         // Event Methods.
         //
 
+        @SuppressWarnings({"unused"})
         private void onEvent(final TestEvent event)
         {
             sTimer.schedule(() -> mDoneSignal.countDown(),

@@ -18,6 +18,7 @@ package org.efs.net;
 
 import java.util.Objects;
 import org.agrona.DirectBuffer;
+import org.efs.net.exception.DecodeException;
 
 /**
  * Reads primitive values and byte arrays from an Aeron
@@ -109,9 +110,14 @@ public final class EfsInputBuffer
      * Returns {@code boolean} value at current offset, advancing
      * offset by one byte.
      * @return boolean value read from buffer.
+     * @throws DecodeException
+     * if extract would result in exceeding buffer maximum
+     * allowed offset.
      */
     public boolean getBoolean()
     {
+        validateOffset(Byte.BYTES);
+
         return (getByte() == ENCODED_TRUE);
     } // end of getBoolean()
 
@@ -119,10 +125,15 @@ public final class EfsInputBuffer
      * Returns {@code byte} value at current offset, advancing
      * offset by one byte.
      * @return byte read from buffer.
+     * @throws DecodeException
+     * if extract would result in exceeding buffer maximum
+     * allowed offset.
      */
     public byte getByte()
     {
         final byte retval;
+
+        validateOffset(Byte.BYTES);
 
         retval = mBuffer.getByte(mOffset);
         mOffset += Byte.BYTES;
@@ -139,12 +150,20 @@ public final class EfsInputBuffer
      * method chaining.
      * @throws NullPointerException
      * if {@code dst} is {@code null}.
+     * @throws DecodeException
+     * if extract would result in exceeding buffer maximum
+     * allowed offset.
      */
     public EfsBuffer getBytes(final byte[] dst)
     {
+        final int length;
+
         Objects.requireNonNull(dst, NULL_ARRAY);
 
-        return (getBytes(dst, 0, dst.length));
+        length = dst.length;
+        validateOffset(length);
+
+        return (getBytes(dst, 0, length));
     } // end of getBytes(byte[])
 
     /**
@@ -173,6 +192,9 @@ public final class EfsInputBuffer
      *     {@code offset + length} &gt; {@code dst.length}.
      *   </li>
      * </ul>
+     * @throws DecodeException
+     * if extract would result in exceeding buffer maximum
+     * allowed offset.
      */
     public EfsBuffer getBytes(final byte[] dst,
                               final int offset,
@@ -204,6 +226,8 @@ public final class EfsInputBuffer
                 new IllegalArgumentException(LENGTH_TOO_LARGE));
         }
 
+        validateOffset(length);
+
         mBuffer.getBytes(mOffset, dst, offset, length);
         mOffset += length;
 
@@ -214,10 +238,15 @@ public final class EfsInputBuffer
      * Returns {@code char} value at current offset, advancing
      * offset by char length in bytes.
      * @return {@code char} read from buffer.
+     * @throws DecodeException
+     * if extract would result in exceeding buffer maximum
+     * allowed offset.
      */
     public char getChar()
     {
         final char retval;
+
+        validateOffset(Character.BYTES);
 
         retval = mBuffer.getChar(mOffset);
         mOffset += Character.BYTES;
@@ -229,10 +258,15 @@ public final class EfsInputBuffer
      * Returns {@code double} value at current offset, advancing
      * offset by double length in bytes.
      * @return {@code double} read from buffer.
+     * @throws DecodeException
+     * if extract would result in exceeding buffer maximum
+     * allowed offset.
      */
     public double getDouble()
     {
         final double retval;
+
+        validateOffset(Double.BYTES);
 
         retval = mBuffer.getDouble(mOffset);
         mOffset += Double.BYTES;
@@ -244,10 +278,15 @@ public final class EfsInputBuffer
      * Returns {@code float} value at current offset, advancing
      * offset by float length in bytes.
      * @return {@code double} read from buffer.
+     * @throws DecodeException
+     * if extract would result in exceeding buffer maximum
+     * allowed offset.
      */
     public float getFloat()
     {
         final float retval;
+
+        validateOffset(Float.BYTES);
 
         retval = mBuffer.getFloat(mOffset);
         mOffset += Float.BYTES;
@@ -259,10 +298,15 @@ public final class EfsInputBuffer
      * Returns {@code int} value at current offset, advancing
      * offset by integer length in bytes.
      * @return {@code double} read from buffer.
+     * @throws DecodeException
+     * if extract would result in exceeding buffer maximum
+     * allowed offset.
      */
     public int getInt()
     {
         final int retval;
+
+        validateOffset(Integer.BYTES);
 
         retval = mBuffer.getInt(mOffset);
         mOffset += Integer.BYTES;
@@ -274,10 +318,15 @@ public final class EfsInputBuffer
      * Returns {@code long} value at current offset, advancing
      * offset by long length in bytes.
      * @return {@code double} read from buffer.
+     * @throws DecodeException
+     * if extract would result in exceeding buffer maximum
+     * allowed offset.
      */
     public long getLong()
     {
         final long retval;
+
+        validateOffset(Long.BYTES);
 
         retval = mBuffer.getLong(mOffset);
         mOffset += Long.BYTES;
@@ -289,10 +338,15 @@ public final class EfsInputBuffer
      * Returns {@code short} value at current offset, advancing
      * offset by short length in bytes.
      * @return {@code double} read from buffer.
+     * @throws DecodeException
+     * if extract would result in exceeding buffer maximum
+     * allowed offset.
      */
     public short getShort()
     {
         final short retval;
+
+        validateOffset(Short.BYTES);
 
         retval = mBuffer.getShort(mOffset);
         mOffset += Short.BYTES;
@@ -303,6 +357,28 @@ public final class EfsInputBuffer
     //
     // end of Get Methods.
     //-----------------------------------------------------------
+
+    /**
+     * Validates that request extract length does not cause the
+     * offset to go past the maximum offset. If so, a
+     * {@link DecodeException.ExtractOutOfBounds} exception
+     * is thrown. This method is called-for-effect only.
+     * @param extractLength extract request length in bytes.
+     * @throws DecodeException
+     * if {@code extractLength + mOffset} &gt;
+     * {@code mMaxOffset}.
+     */
+    private void validateOffset(final int extractLength)
+    {
+        final int finalOffset = (mOffset + extractLength);
+
+        if (finalOffset > (mMaxOffset + 1))
+        {
+            throw (
+                new DecodeException.ExtractOutOfBounds(
+                    mOffset, extractLength, mMaxOffset));
+        }
+    } // end of validateOffset(int)
 
     /**
      * Returns a new {@code EfsInputBuffer} wrapping given aeron

@@ -156,8 +156,12 @@ public final class ConnectReplyEvent<E extends IEfsEvent>
 //
 
     /**
-     * TODO
-     *
+     * Builds a {@link ConnectReplyEvent} describing the outcome
+     * of an event-file connection request.
+     * <p>
+     * Set the required result and, as appropriate, the created
+     * connection or failure text before calling {@link #build()}.
+     * </p>
      * @param <E> efs file event type.
      */
     public static final class Builder<E extends IEfsEvent>

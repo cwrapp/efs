@@ -61,18 +61,6 @@ public final class ConflationEvent<E extends IEfsEvent>
      * Contains total number of missed events over conflation
      * event life time.
      */
-    private final AtomicInteger mCurrentMissedCount;
-
-    /**
-     * Contains current missed count for latest conflation event
-     * {@link #poll() poll}.
-     */
-    private final AtomicInteger mLatestMissedCount;
-
-    /**
-     * Contains total number of missed events over conflation
-     * event life time.
-     */
     private final AtomicInteger mTotalMissedCount;
 
 //---------------------------------------------------------------
@@ -89,8 +77,6 @@ public final class ConflationEvent<E extends IEfsEvent>
     public ConflationEvent()
     {
         mEvent = new AtomicReference<>();
-        mCurrentMissedCount = new AtomicInteger();
-        mLatestMissedCount = new AtomicInteger();
         mTotalMissedCount = new AtomicInteger();
     } // end of ConflationEvent()
 
@@ -158,37 +144,8 @@ public final class ConflationEvent<E extends IEfsEvent>
      */
     @Nullable public E poll()
     {
-        final int missedCount = mCurrentMissedCount.getAndSet(0);
-
-        mLatestMissedCount.set(missedCount);
-        mTotalMissedCount.accumulateAndGet(
-            missedCount, (a, b) -> (a + b));
-
         return (mEvent.getAndSet(null));
     } // end of poll()
-
-    /**
-     * Returns number of missed events between initial
-     * {@link #offer(IEfsEvent)} and before {@link #poll()}.
-     * Note that this value is reset to zero when {@code poll()}
-     * is called.
-     * @return number of currently missed events.
-     */
-    public int currentMissedEventCount()
-    {
-        return (mCurrentMissedCount.get());
-    } // end of currentMissedEventCount()
-
-    /**
-     * Returns missed count set after the most recent
-     * {@link #poll() poll}. If no poll has yet been performed,
-     * then returns zero.
-     * @return missed event count.
-     */
-    public int latestMissedEventCount()
-    {
-        return (mLatestMissedCount.get());
-    } // end of latestMissedEventCount()
 
     /**
      * Returns total number of missed events over this conflation
@@ -234,7 +191,7 @@ public final class ConflationEvent<E extends IEfsEvent>
         {
             // No and that means we overwrote and "missed" an
             // event.
-            mCurrentMissedCount.incrementAndGet();
+            mTotalMissedCount.incrementAndGet();
         }
 
         return (retcode);

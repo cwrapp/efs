@@ -9,11 +9,11 @@
   <parent>
     <groupId>io.github.cwrapp</groupId>
     <artifactId>efs-parent</artifactId>
-    <version>0.8.0</version>
+    <version>0.8.1</version>
   </parent>
 
   <artifactId>efs-bom</artifactId>
-  <version>0.8.0</version>
+  <version>0.8.1</version>
   <packaging>pom</packaging>
 
   <name>efs-bom</name>
@@ -21,6 +21,12 @@
 
   <dependencyManagement>
     <dependencies>
+
+      <dependency>
+        <groupId>${project.groupId}</groupId>
+        <artifactId>efs-event</artifactId>
+        <version>${project.version}</version>
+      </dependency>
 
       <dependency>
         <groupId>${project.groupId}</groupId>
@@ -34,7 +40,35 @@
         <version>${project.version}</version>
       </dependency>
 
-      <!-- Add external dependencies your project uses -->
+      <dependency>
+        <groupId>${project.groupId}</groupId>
+        <artifactId>efs-bus</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+
+      <dependency>
+        <groupId>${project.groupId}</groupId>
+        <artifactId>efs-io</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+
+      <dependency>
+        <groupId>${project.groupId}</groupId>
+        <artifactId>efs-net</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+
+      <dependency>
+        <groupId>${project.groupId}</groupId>
+        <artifactId>efs-timer</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+
+      <dependency>
+        <groupId>${project.groupId}</groupId>
+        <artifactId>efs-util</artifactId>
+        <version>${project.version}</version>
+      </dependency>
 
     </dependencies>
   </dependencyManagement>

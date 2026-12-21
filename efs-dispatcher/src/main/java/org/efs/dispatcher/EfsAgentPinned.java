@@ -93,67 +93,15 @@ import org.slf4j.LoggerFactory;
     //
 
     /**
-     * Agent remains in a busy spin loop, repeatedly attempting
-     * to retrieve next event for delivery to encapsulated
-     * agent.
-     * <p>
-     * <em>Note:</em> it is fully expected that this method will
-     * not return until the agent's dispatcher is closed.
-     * </p>
-     * @return processed event count.
+     * Always returns {@code false} because a pinned agent is
+     * never posted to a run queue.
+     * @return {@code false}
      */
     @Override
-    /* package */ int processEvents()
+    /* package */ boolean getAndClearRunQueueWaitFlag()
     {
-        Runnable task;
-        long runTime = 0L;
-        long startTime;
-        long timeUsed;
-        int retval = 0;
-
-        sLogger.debug("{}: pinned agent processing events.",
-                      agentName());
-
-        // Agent is ready to receive events.
-        mStartSignal.countDown();
-
-        runState(RunState.RUNNING);
-
-        while (mIsRegistered)
-        {
-            // Get the next task from the event queue.
-            task = mEvents.poll();
-
-            // Was a task retrieved?
-            if (task != null)
-            {
-                // Yes, execute the task - with extreme
-                // predjudice.
-                ++retval;
-                mQueueSize.decrement();
-                startTime = System.nanoTime();
-                task.run();
-                timeUsed = (System.nanoTime() - startTime);
-                runTime += timeUsed;
-
-                updateRunStats(runTime);
-            }
-        }
-
-        // Now that the agent is de-registered, remove any events
-        // still on its event queue.
-        mEvents.clear();
-        mQueueSize.reset();
-
-        runState(RunState.IDLE);
-
-        sLogger.debug(
-            "{}: pinned agent stopped, {} events processed.",
-            agentName(),
-            retval);
-
-        return (retval);
-    } // end of processEvents()
+        return (false);
+    } // end of getAndClearRunQueueWaitFlag()
 
     //
     // end of Abstract Method Implementations.
@@ -208,6 +156,64 @@ import org.slf4j.LoggerFactory;
     //
     // end of Get Methods.
     //-----------------------------------------------------------
+
+    /**
+     * Agent remains in a busy spin loop, repeatedly attempting
+     * to retrieve next event for delivery to encapsulated
+     * agent.
+     * <p>
+     * <em>Note:</em> it is fully expected that this method will
+     * not return until the agent's dispatcher is closed.
+     * </p>
+     * @return processed event count.
+     */
+    /* package */ int processEvents()
+    {
+        Runnable task;
+        long startTime;
+        int retval = 0;
+
+        sLogger.debug("{}: pinned agent processing events.",
+                      agentName());
+
+        // Agent is ready to receive events.
+        mStartSignal.countDown();
+
+        runState(RunState.RUNNING);
+
+        while (mIsRegistered)
+        {
+            // Get the next task from the event queue.
+            task = mEvents.poll();
+
+            // Was a task retrieved?
+            if (task != null)
+            {
+                // Yes, execute the task - with extreme
+                // predjudice.
+                ++retval;
+                mQueueSize.decrement();
+
+                startTime = System.nanoTime();
+                task.run();
+                updateRunStats(System.nanoTime() - startTime);
+            }
+        }
+
+        // Now that the agent is de-registered, remove any events
+        // still on its event queue.
+        mEvents.clear();
+        mQueueSize.reset();
+
+        runState(RunState.IDLE);
+
+        sLogger.debug(
+            "{}: pinned agent stopped, {} events processed.",
+            agentName(),
+            retval);
+
+        return (retval);
+    } // end of processEvents()
 
     /**
      * Returns a new {@code EfsAgentPinned} builder instance.

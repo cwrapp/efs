@@ -65,14 +65,14 @@
  * <h3>Metadata Annotations</h3>
  * <ul>
  *   <li>
- *     {@link EfsCollectionInfo}: Method-level annotation
- *     specifying maximum allowed size for collection or array
- *     return types.
+ *     {@link org.efs.event.annotation.EfsCollectionInfo}:
+ *     Method-level annotation specifying maximum allowed size
+ *     for collection or array return types.
  *   </li>
  *   <li>
- *     {@link EfsStringInfo}: Method-level annotation specifying
- *     the character encoding and maximum byte size for string
- *     return types.
+ *     {@link org.efs.event.annotation.EfsStringInfo}:
+ *     Method-level annotation specifying character encoding and
+ *     maximum encoded byte size for string return types.
  *   </li>
  * </ul>
  *

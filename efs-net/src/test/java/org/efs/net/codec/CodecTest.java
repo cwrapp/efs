@@ -17,6 +17,7 @@
 package org.efs.net.codec;
 
 import java.io.File;
+import java.lang.annotation.Annotation;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.net.URI;
@@ -36,12 +37,15 @@ import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
+import java.util.List;
 import java.util.UUID;
 import org.agrona.MutableDirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import org.decimal4j.api.Decimal;
 import org.decimal4j.immutable.Decimal2f;
+import org.efs.event.annotation.EfsStringInfo;
 import org.efs.net.EfsEventHeader;
 import org.efs.net.EfsInputBuffer;
 import org.efs.net.EfsOutputBuffer;
@@ -62,6 +66,8 @@ import org.efs.net.codec.time.YearMonthCodec;
 import org.efs.net.codec.time.ZoneIdCodec;
 import org.efs.net.codec.time.ZoneOffsetCodec;
 import org.efs.net.codec.time.ZonedDateTimeCodec;
+import org.efs.net.exception.DecodeException;
+import org.efs.net.exception.EncodeException;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
@@ -128,15 +134,43 @@ public final class CodecTest
         @Test
         public void testArrayCodec()
         {
+            final ArrayCodec<String, StringCodec> codec =
+                ArrayCodec.getCodec(String.class, sStringCodec);
             final String[] valueIn = new String[] {"alpha", "beta"};
             final String[] valueOut =
-                encodeAndDecode(
-                    ArrayCodec.getCodec(
-                        String.class, sStringCodec),
-                    valueIn);
+                encodeAndDecode(codec, valueIn);
 
             assertThat(valueOut).containsExactly(valueIn);
+            assertThat(codec.encodedClass())
+                .isEqualTo(valueIn.getClass());
         } // end of testArrayCodec()
+
+        @Test
+        public void testListCodec()
+        {
+            final List<String> valueIn =
+                List.of("alpha", "beta");
+            final ListCodec<String, StringCodec> codec =
+                ListCodec.getCodec(sStringCodec, valueIn.size());
+            final List<String> valueOut =
+                encodeAndDecode(codec, valueIn);
+
+            assertThat(valueOut).containsExactlyElementsOf(valueIn);
+            assertThat(codec.encodedClass()).isEqualTo(List.class);
+            assertThatThrownBy(() -> valueOut.add("gamma"))
+                .isInstanceOf(UnsupportedOperationException.class);
+        } // end of testListCodec()
+
+        @Test
+        public void testEmptyListCodec()
+        {
+            final List<String> valueOut =
+                encodeAndDecode(
+                    ListCodec.getCodec(sStringCodec),
+                    List.of());
+
+            assertThat(valueOut).isEmpty();
+        } // end of testEmptyListCodec()
 
         @Test
         public void testBigDecimalCodec()
@@ -153,29 +187,77 @@ public final class CodecTest
             // eventVersion() methods and defaults to returning zero.
             assertThat(codec.eventId()).isZero();
             assertThat(codec.eventVersion()).isZero();
+            assertThat(codec.encodedClass())
+                .isEqualTo(BigDecimal.class);
         } // end of testBigDecimalCodec()
 
         @Test
         public void testBigIntegerCodec()
         {
+            final BigIntegerCodec codec =
+                BigIntegerCodec.getCodec();
             final BigInteger valueIn =
                 new BigInteger("12345678901234567890");
             final BigInteger valueOut =
-                encodeAndDecode(BigIntegerCodec.getCodec(), valueIn);
+                encodeAndDecode(codec, valueIn);
 
             assertThat(valueOut).isEqualTo(valueIn);
+            assertThat(codec.encodedClass())
+                .isEqualTo(BigInteger.class);
         } // end of testBigIntegerCodec()
 
         @Test
-        public void testClassCodec()
+        public void testClassCodecObject()
         {
-            final Class<String> valueIn = String.class;
-            final Class<String> valueOut =
-                encodeAndDecode(
-                    ClassCodec.<String>getCodec(), valueIn);
+            final ClassLoader systemLoader =
+                ClassLoader.getSystemClassLoader();
+            final Class<?> valueIn = String.class;
+            final ClassCodec codec = ClassCodec.getCodec();
+            final Class<?> valueOut =
+                encodeAndDecode(codec, valueIn);
 
             assertThat(valueOut).isEqualTo(valueIn);
-        } // end of testClassCodec()
+            assertThat(codec.encodedClass())
+                .isEqualTo(Class.class);
+            assertThat(codec.classLoader())
+                .isSameAs(systemLoader);
+        } // end of testClassCodecObject()
+
+        @Test
+        public void testClassCodecPrimitive()
+        {
+            final Class<?> valueIn = int.class;
+            final ClassCodec codec = ClassCodec.getCodec();
+            final Class<?> valueOut =
+                encodeAndDecode(codec, valueIn);
+
+            assertThat(valueOut).isEqualTo(valueIn);
+        } // end of testClassCodecPrimitive()
+
+        @Test
+        public void testClassCodecObjectArray()
+        {
+            final String[] s = { "a", "b", "c" };
+            final Class<?> valueIn = s.getClass();
+            final ClassCodec codec = ClassCodec.getCodec();
+            final Class<?> valueOut =
+                encodeAndDecode(codec, valueIn);
+
+            assertThat(valueOut).isEqualTo(valueIn);
+        } // end of testClassCodecObjectArray()
+
+        @Test
+        public void testClassCodecPrimitiveArray()
+            throws ClassNotFoundException
+        {
+            final int[] n = { 1, 2, 3 };
+            final Class<?> valueIn = n.getClass();
+            final ClassCodec codec = ClassCodec.getCodec();
+            final Class<?> valueOut =
+                encodeAndDecode(codec, valueIn);
+
+            assertThat(valueOut).isEqualTo(valueIn);
+        } // end of testClassCodecArray()
 
         @Test
         @SuppressWarnings ("unchecked")
@@ -190,113 +272,146 @@ public final class CodecTest
                 encodeAndDecode(codec, valueIn);
 
             assertThat(valueOut).isEqualTo(valueIn);
+            assertThat(codec.encodedClass())
+                .isEqualTo(Decimal.class);
         } // end of testDecimal4jCodec()
 
         @Test
         public void testDurationCodec()
         {
+            final DurationCodec codec = DurationCodec.getCodec();
             final Duration valueIn =
                 Duration.ofSeconds(123, 456_789_000);
             final Duration valueOut =
-                encodeAndDecode(DurationCodec.getCodec(), valueIn);
+                encodeAndDecode(codec, valueIn);
 
             assertThat(valueOut).isEqualTo(valueIn);
+            assertThat(codec.encodedClass())
+                .isEqualTo(Duration.class);
         } // end of testDurationCodec()
 
         @Test
         public void testEfsEventHeaderCodec()
         {
+            final EfsEventHeaderCodec codec =
+                EfsEventHeaderCodec.getCodec();
             final EfsEventHeader valueIn =
                 new EfsEventHeader(123L, 42L);
             final EfsEventHeader valueOut =
-                encodeAndDecode(
-                    EfsEventHeaderCodec.getCodec(), valueIn);
+                encodeAndDecode(codec, valueIn);
 
             assertThat(valueOut).isEqualTo(valueIn);
             assertThat(valueOut.hashCode())
                 .isEqualTo(valueIn.hashCode());
             assertThat(valueOut.toString())
                 .isEqualTo(valueIn.toString());
+            assertThat(codec.encodedClass())
+                .isEqualTo(EfsEventHeader.class);
         } // end of testEfsEventHeaderCodec()
 
         @Test
         public void testEnumCodec()
         {
+            final EnumCodec<TestState> codec =
+                EnumCodec.getCodec(TestState.class);
             final TestState valueIn = TestState.RUNNING;
             final TestState valueOut =
-                encodeAndDecode(
-                    EnumCodec.getCodec(TestState.class), valueIn);
+                encodeAndDecode(codec, valueIn);
 
             assertThat(valueOut).isEqualTo(valueIn);
+            assertThat(codec.encodedClass())
+                .isEqualTo(TestState.class);
         } // end of testEnumCodec()
 
         @Test
         public void testFileCodec()
         {
+            final FileCodec codec = FileCodec.getCodec();
             final File valueIn = new File("test/data/example.txt");
             final File valueOut =
-                encodeAndDecode(FileCodec.getCodec(), valueIn);
+                encodeAndDecode(codec, valueIn);
 
             assertThat(valueOut).isEqualTo(valueIn);
+            assertThat(codec.encodedClass())
+                .isEqualTo(File.class);
         } // end of testFileCodec()
 
         @Test
         public void testInstantCodec()
         {
+            final InstantCodec codec = InstantCodec.getCodec();
             final Instant valueIn =
                 Instant.parse("2024-06-07T08:09:10.123456789Z");
             final Instant valueOut =
-                encodeAndDecode(InstantCodec.getCodec(), valueIn);
+                encodeAndDecode(codec, valueIn);
 
             assertThat(valueOut).isEqualTo(valueIn);
+            assertThat(codec.encodedClass())
+                .isEqualTo(Instant.class);
         } // end of testInstantCodec()
 
         @Test
         public void testLocalDateCodec()
         {
+            final LocalDateCodec codec =
+                LocalDateCodec.getCodec();
             final LocalDate valueIn = LocalDate.of(2024, 6, 7);
             final LocalDate valueOut =
-                encodeAndDecode(LocalDateCodec.getCodec(), valueIn);
+                encodeAndDecode(codec, valueIn);
 
             assertThat(valueOut).isEqualTo(valueIn);
+            assertThat(codec.encodedClass())
+                .isEqualTo(LocalDate.class);
         } // end of testLocalDateCodec()
 
         @Test
         public void testLocalDateTimeCodec()
         {
+            final LocalDateTimeCodec codec =
+                LocalDateTimeCodec.getCodec();
             final LocalDateTime valueIn =
                 LocalDateTime.of(2024, 6, 7, 8, 9, 10, 123_456_789);
             final LocalDateTime valueOut =
-                encodeAndDecode(
-                    LocalDateTimeCodec.getCodec(), valueIn);
+                encodeAndDecode(codec, valueIn);
 
             assertThat(valueOut).isEqualTo(valueIn);
+            assertThat(codec.encodedClass())
+                .isEqualTo(LocalDateTime.class);
         } // end of testLocalDateTimeCodec()
 
         @Test
         public void testLocalTimeCodec()
         {
+            final LocalTimeCodec codec =
+                LocalTimeCodec.getCodec();
             final LocalTime valueIn =
                 LocalTime.of(8, 9, 10, 123_456_789);
             final LocalTime valueOut =
-                encodeAndDecode(LocalTimeCodec.getCodec(), valueIn);
+                encodeAndDecode(codec, valueIn);
 
             assertThat(valueOut).isEqualTo(valueIn);
+            assertThat(codec.encodedClass())
+                .isEqualTo(LocalTime.class);
         } // end of testLocalTimeCodec()
 
         @Test
         public void testMonthDayCodec()
         {
+            final MonthDayCodec codec = MonthDayCodec.getCodec();
             final MonthDay valueIn = MonthDay.of(6, 7);
             final MonthDay valueOut =
-                encodeAndDecode(MonthDayCodec.getCodec(), valueIn);
+                encodeAndDecode(codec, valueIn);
 
             assertThat(valueOut).isEqualTo(valueIn);
+            assertThat(codec.encodedClass())
+                .isEqualTo(MonthDay.class);
         } // end of testMonthDayCodec()
 
         @Test
         public void testOffsetDateTimeCodec()
         {
+            final OffsetDateTimeCodec codec =
+                OffsetDateTimeCodec.getCodec();
             final ZoneOffset zoneOffset =
                 ZoneOffset.ofHoursMinutes(5, 30);
             final OffsetDateTime valueIn =
@@ -309,15 +424,18 @@ public final class CodecTest
                                  123_456_789,
                                  zoneOffset);
             final OffsetDateTime valueOut =
-                encodeAndDecode(
-                    OffsetDateTimeCodec.getCodec(), valueIn);
+                encodeAndDecode(codec, valueIn);
 
             assertThat(valueOut).isEqualTo(valueIn);
+            assertThat(codec.encodedClass())
+                .isEqualTo(OffsetDateTime.class);
         } // end of testOffsetDateTimeCodec()
 
         @Test
         public void testOffsetTimeCodec()
         {
+            final OffsetTimeCodec codec =
+                OffsetTimeCodec.getCodec();
             final ZoneOffset zoneOffset =
                 ZoneOffset.ofHoursMinutes(-4, 0);
             final OffsetTime valueIn =
@@ -327,19 +445,24 @@ public final class CodecTest
                               123_456_789,
                               zoneOffset);
             final OffsetTime valueOut =
-                encodeAndDecode(OffsetTimeCodec.getCodec(), valueIn);
+                encodeAndDecode(codec, valueIn);
 
             assertThat(valueOut).isEqualTo(valueIn);
+            assertThat(codec.encodedClass())
+                .isEqualTo(OffsetTime.class);
         } // end of testOffsetTimeCodec()
 
         @Test
         public void testPeriodCodec()
         {
+            final PeriodCodec codec = PeriodCodec.getCodec();
             final Period valueIn = Period.of(2, 3, 5);
             final Period valueOut =
-                encodeAndDecode(PeriodCodec.getCodec(), valueIn);
+                encodeAndDecode(codec, valueIn);
 
             assertThat(valueOut).isEqualTo(valueIn);
+            assertThat(codec.encodedClass())
+                .isEqualTo(Period.class);
         } // end of testPeriodCodec()
 
         @Test
@@ -350,75 +473,115 @@ public final class CodecTest
                 encodeAndDecode(sStringCodec, valueIn);
 
             assertThat(valueOut).isEqualTo(valueIn);
+            assertThat(sStringCodec.encodedClass())
+                .isEqualTo(String.class);
         } // end of testStringCodec()
+
+        @Test
+        public void testStringCodecInfo()
+        {
+            final String charsetName = "UTF-16";
+            final int maxSize = 64;
+            final EfsStringInfo info =
+                generateStringInfo(charsetName, maxSize);
+            final StringCodec codec =
+                StringCodec.getCodec(info);
+            final String valueIn = "codec round-trip";
+            final String valueOut =
+                encodeAndDecode(sStringCodec, valueIn);
+
+            assertThat(valueOut).isEqualTo(valueIn);
+        } // end of testStringCodecInfo()
 
         @Test
         public void testURICodec()
         {
+            final URICodec codec = URICodec.getCodec();
             final URI valueIn =
                 URI.create("https://example.com/path?q=value");
             final URI valueOut =
-                encodeAndDecode(URICodec.getCodec(), valueIn);
+                encodeAndDecode(codec, valueIn);
 
             assertThat(valueOut).isEqualTo(valueIn);
+            assertThat(codec.encodedClass())
+                .isEqualTo(URI.class);
         } // end of testURICodec()
 
         @Test
         public void testUUIDCodec()
         {
+            final UUIDCodec codec = UUIDCodec.getCodec();
             final UUID valueIn =
                 UUID.fromString(
                     "123e4567-e89b-12d3-a456-426614174000");
             final UUID valueOut =
-                encodeAndDecode(UUIDCodec.getCodec(), valueIn);
+                encodeAndDecode(codec, valueIn);
 
             assertThat(valueOut).isEqualTo(valueIn);
+            assertThat(codec.encodedClass())
+                .isEqualTo(UUID.class);
         } // end of testUUIDCodec()
 
         @Test
         public void testYearCodec()
         {
+            final YearCodec codec = YearCodec.getCodec();
             final Year valueIn = Year.of(2024);
             final Year valueOut =
-                encodeAndDecode(YearCodec.getCodec(), valueIn);
+                encodeAndDecode(codec, valueIn);
 
             assertThat(valueOut).isEqualTo(valueIn);
+            assertThat(codec.encodedClass())
+                .isEqualTo(Year.class);
         } // end of testYearCodec()
 
         @Test
         public void testYearMonthCodec()
         {
+            final YearMonthCodec codec =
+                YearMonthCodec.getCodec();
             final YearMonth valueIn = YearMonth.of(2024, 6);
             final YearMonth valueOut =
-                encodeAndDecode(YearMonthCodec.getCodec(), valueIn);
+                encodeAndDecode(codec, valueIn);
 
             assertThat(valueOut).isEqualTo(valueIn);
+            assertThat(codec.encodedClass())
+                .isEqualTo(YearMonth.class);
         } // end of testYearMonthCodec()
 
         @Test
         public void testZoneIdCodec()
         {
+            final ZoneIdCodec codec = ZoneIdCodec.getCodec();
             final ZoneId valueIn = ZoneId.of("Europe/Paris");
             final ZoneId valueOut =
-                encodeAndDecode(ZoneIdCodec.getCodec(), valueIn);
+                encodeAndDecode(codec, valueIn);
 
             assertThat(valueOut).isEqualTo(valueIn);
+            assertThat(codec.encodedClass())
+                .isEqualTo(ZoneId.class);
         } // end of testZoneIdCodec()
 
         @Test
         public void testZoneOffsetCodec()
         {
+            final ZoneOffsetCodec codec =
+                ZoneOffsetCodec.getCodec();
             final ZoneOffset valueIn =
                 ZoneOffset.ofHoursMinutes(5, 30);
             final ZoneOffset valueOut =
-                encodeAndDecode(ZoneOffsetCodec.getCodec(), valueIn);
+                encodeAndDecode(codec, valueIn);
 
             assertThat(valueOut).isEqualTo(valueIn);
+            assertThat(codec.encodedClass())
+                .isEqualTo(ZoneOffset.class);
         } // end of testZoneOffsetCodec()
 
         @Test
         public void testZonedDateTimeCodec()
         {
+            final ZonedDateTimeCodec codec =
+                ZonedDateTimeCodec.getCodec();
             final ZoneId zoneId = ZoneId.of("Europe/Paris");
             final ZonedDateTime valueIn =
                 ZonedDateTime.of(2024,
@@ -430,10 +593,11 @@ public final class CodecTest
                                  123_456_789,
                                  zoneId);
             final ZonedDateTime valueOut =
-                encodeAndDecode(
-                    ZonedDateTimeCodec.getCodec(), valueIn);
+                encodeAndDecode(codec, valueIn);
 
             assertThat(valueOut).isEqualTo(valueIn);
+            assertThat(codec.encodedClass())
+                .isEqualTo(ZonedDateTime.class);
         } // end of testZonedDateTimeCodec()
 
         //
@@ -493,6 +657,46 @@ public final class CodecTest
         } // end of testInvalidStringCodecZeroMaxSize()
 
         @Test
+        public void testInvalidStringCodecNullAnnotation()
+        {
+            final EfsStringInfo info = null;
+
+            assertThatThrownBy(
+                () -> StringCodec.getCodec(info))
+                .isInstanceOf(NullPointerException.class)
+                .hasMessage(StringCodec.NULL_INFO);
+        } // end of testInvalidStringCodecNullAnnotation()
+
+        @Test
+        public void testInvalidStringCodecUnknownCharsetName()
+        {
+            final String charsetName = "foobar";
+            final int maxSize = 64;
+            final EfsStringInfo info =
+                generateStringInfo(charsetName, maxSize);
+
+            assertThatThrownBy(
+                () -> StringCodec.getCodec(info))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(StringCodec.INVALID_CHARSET,
+                            charsetName);
+        } // end of testInvalidStringCodecUnknownCharsetName()
+
+        @Test
+        public void testInvalidStringCodecInfoZeroMaxSize()
+        {
+            final String charsetName = "UTF-16";
+            final int maxSize = 0;
+            final EfsStringInfo info =
+                generateStringInfo(charsetName, maxSize);
+
+            assertThatThrownBy(
+                () -> StringCodec.getCodec(info))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(StringCodec.INVALID_MAX_SIZE);
+        } // end of testInvalidStringCodecInfoZeroMaxSize()
+
+        @Test
         public void testInvalidArrayCodecNullSubtype()
         {
             final Class<String> subtype = null;
@@ -519,6 +723,44 @@ public final class CodecTest
         } // end of testInvalidArrayCodecNullSubtypeCodec()
 
         @Test
+        public void testInvalidArrayCodecMaxSize()
+        {
+            final Class<String> subtype = String.class;
+            final StringCodec subtypeCodec = sStringCodec;
+            final int maxSize = 0;
+
+            assertThatThrownBy(
+                () -> ArrayCodec.getCodec(subtype,
+                                          subtypeCodec,
+                                          maxSize))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(ArrayCodec.INVALID_MAX_ARRAY_SIZE);
+        } // end of testInvalidArrayCodecMaxSize()
+
+        @Test
+        public void testInvalidListCodecNullSubtypeCodec()
+        {
+            final StringCodec subtypeCodec = null;
+
+            assertThatThrownBy(
+                () -> ListCodec.getCodec(subtypeCodec))
+                .isInstanceOf(NullPointerException.class)
+                .hasMessage(ListCodec.NULL_SUBTYPE_CODEC);
+        } // end of testInvalidListCodecNullSubtypeCodec()
+
+        @Test
+        public void testInvalidListCodecMaxSize()
+        {
+            final StringCodec subtypeCodec = sStringCodec;
+            final int maxSize = 0;
+
+            assertThatThrownBy(
+                () -> ListCodec.getCodec(subtypeCodec, maxSize))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(ListCodec.INVALID_MAX_LIST_SIZE);
+        } // end of testInvalidListCodecMaxSize()
+
+        @Test
         public void testInvalidEnumCodecNullEnumClass()
         {
             final Class<TestState> enumClass = null;
@@ -537,12 +779,19 @@ public final class CodecTest
         public void testClassCodecNameMissing()
         {
             final String valueIn = "";
-            final int length = valueIn.length();
-            final ClassCodec<String> codec =
-                ClassCodec.<String>getCodec();
-            final EfsInputBuffer inputBuffer =
+            final UnsafeBuffer buffer =
+                new UnsafeBuffer(new byte[BUFFER_SIZE]);
+            final EfsOutputBuffer outputBuffer =
+                EfsOutputBuffer.wrap(0, buffer);
+            final ClassCodec codec = ClassCodec.getCodec();
+            final EfsInputBuffer inputBuffer;
+
+            outputBuffer.putInt(0);
+            sStringCodec.encode(valueIn, outputBuffer);
+
+            inputBuffer =
                 EfsInputBuffer.wrap(
-                    0, length, encodeString(valueIn));
+                    0, outputBuffer.offset(), buffer);
 
             assertThatThrownBy(() -> codec.decode(inputBuffer))
                 .isInstanceOf(DecodeException.class)
@@ -553,20 +802,39 @@ public final class CodecTest
         public void testClassCodecUnknownClassName()
         {
             final String valueIn = "foo.bar.Baz";
-            final int length = valueIn.length();
-            final ClassCodec<String> codec =
-                ClassCodec.<String>getCodec();
-            final EfsInputBuffer inputBuffer =
+            final UnsafeBuffer buffer =
+                new UnsafeBuffer(new byte[BUFFER_SIZE]);
+            final EfsOutputBuffer outputBuffer =
+                EfsOutputBuffer.wrap(0, buffer);
+            final ClassCodec codec = ClassCodec.getCodec();
+            final EfsInputBuffer inputBuffer;
+
+            outputBuffer.putInt(0);
+            sStringCodec.encode(valueIn, outputBuffer);
+
+            inputBuffer =
                 EfsInputBuffer.wrap(
-                    0, length, encodeString(valueIn));
-            final String text =
-                String.format(ClassCodec.UNKNOWN_CLASS,
-                              valueIn);
+                    0, outputBuffer.offset(), buffer);
 
             assertThatThrownBy(() -> codec.decode(inputBuffer))
                 .isInstanceOf(DecodeException.class)
-                .hasMessage(text);
+                .hasMessage(ClassCodec.UNKNOWN_CLASS, valueIn);
         } // end of testClassCodecUnknownClassName()
+
+        @Test
+        public void testClassCodecEmptyClassName()
+        {
+            final String valueIn = "";
+            final int length = (2 * Integer.BYTES);
+            final ClassCodec codec = ClassCodec.getCodec();
+            final EfsInputBuffer inputBuffer =
+                EfsInputBuffer.wrap(
+                    0, length, encodeString(valueIn));
+
+            assertThatThrownBy(() -> codec.decode(inputBuffer))
+                .isInstanceOf(DecodeException.class)
+                .hasMessage(ClassCodec.MISSING_CLASS_NAME);
+        } // end of testClassCodecEmptyClassName()
 
         @Test
         public void testEnumCodecNullEnumClass()
@@ -589,9 +857,9 @@ public final class CodecTest
                 EfsInputBuffer.wrap(
                     0, length, encodeInteger(valueIn));
             final String text =
-                String.format(EnumCodec.INVALID_ORDINAL,
-                              (TestState.class).getName(),
-                              valueIn);
+                String.format(DecodeException.EXTRACT_OOB,
+                              4,
+                              0);
 
             assertThatThrownBy(() -> codec.decode(inputBuffer))
                 .isInstanceOf(DecodeException.class)
@@ -610,9 +878,9 @@ public final class CodecTest
                 EfsInputBuffer.wrap(
                     0, length, encodeInteger(valueIn));
             final String text =
-                String.format(EnumCodec.INVALID_ORDINAL,
-                              (TestState.class).getName(),
-                              valueIn);
+                String.format(DecodeException.EXTRACT_OOB,
+                              4,
+                              0);
 
             assertThatThrownBy(() -> codec.decode(inputBuffer))
                 .isInstanceOf(DecodeException.class)
@@ -633,6 +901,10 @@ public final class CodecTest
             final UnsafeBuffer aeronBuffer =
                 new UnsafeBuffer(new byte[4]);
             final EfsInputBuffer inputBuffer;
+            final String text =
+                String.format(DecodeException.EXTRACT_OOB,
+                              44,
+                              3);
 
             aeronBuffer.putInt(0, size);
 
@@ -641,7 +913,7 @@ public final class CodecTest
             assertThatThrownBy(
                 () -> codec.decode(inputBuffer))
                 .isInstanceOf(DecodeException.class)
-                .hasMessage(StringCodec.DECODE_FAILED);
+                .hasMessage(text);
         } // end of testStringCodecBufferUnderflow2()
 
         @Test
@@ -739,11 +1011,11 @@ public final class CodecTest
         @Test
         public void testArrayCodecExceedsMaxSize()
         {
-            final int size =
-                (ArrayCodec.MAX_ARRAY_SIZE + 1);
+            final int maxSize = 64;
+            final int size = (maxSize + 1);
             final ArrayCodec<String, StringCodec> codec =
                 ArrayCodec.getCodec(
-                    String.class, sStringCodec);
+                    String.class, sStringCodec, maxSize);
             final UnsafeBuffer aeronBuffer =
                 new UnsafeBuffer(new byte[4]);
             final EfsInputBuffer inputBuffer;
@@ -751,7 +1023,7 @@ public final class CodecTest
                 String.format(
                     "encoded array size %,d > %,d",
                     size,
-                    ArrayCodec.MAX_ARRAY_SIZE);
+                    maxSize);
 
             aeronBuffer.putInt(0, size);
 
@@ -762,6 +1034,54 @@ public final class CodecTest
                 .isInstanceOf(DecodeException.class)
                 .hasMessage(text);
         } // end of testArrayCodecExceedsMaxSize()
+
+        @Test
+        public void testListCodecBufferUnderflow()
+        {
+            assertDecodeUnderflow(ListCodec.getCodec(sStringCodec));
+        } // end of testListCodecBufferUnderflow()
+
+        @Test
+        public void testListCodecNegativeSize()
+        {
+            final int size = -1;
+            final UnsafeBuffer aeronBuffer =
+                new UnsafeBuffer(new byte[4]);
+            final EfsInputBuffer inputBuffer;
+
+            aeronBuffer.putInt(0, size);
+            inputBuffer = EfsInputBuffer.wrap(0, 4, aeronBuffer);
+
+            assertThatThrownBy(
+                () -> ListCodec.getCodec(sStringCodec)
+                               .decode(inputBuffer))
+                .isInstanceOf(DecodeException.class)
+                .hasMessage(ListCodec.NEGATIVE_SIZE);
+        } // end of testListCodecNegativeSize()
+
+        @Test
+        public void testListCodecExceedsMaxSizeOnDecode()
+        {
+            final int maxSize = 1;
+            final int size = maxSize + 1;
+            final UnsafeBuffer aeronBuffer =
+                new UnsafeBuffer(new byte[4]);
+            final EfsInputBuffer inputBuffer;
+            final ListCodec<String, StringCodec> codec =
+                ListCodec.getCodec(sStringCodec, maxSize);
+            final String text =
+                String.format(
+                    "encoded list size %,d > %,d",
+                    size,
+                    maxSize);
+
+            aeronBuffer.putInt(0, size);
+            inputBuffer = EfsInputBuffer.wrap(0, 4, aeronBuffer);
+
+            assertThatThrownBy(() -> codec.decode(inputBuffer))
+                .isInstanceOf(DecodeException.class)
+                .hasMessage(text);
+        } // end of testListCodecExceedsMaxSizeOnDecode()
 
         @Test
         public void testBigDecimalCodecBufferUnderflow()
@@ -792,7 +1112,7 @@ public final class CodecTest
             assertThatThrownBy(
                 () -> codec.decode(inputBuffer))
                 .isInstanceOf(DecodeException.class)
-                .hasMessage(BigIntegerCodec.NEGATIVE_SIZE);
+                .hasMessage(StringCodec.NEGATIVE_SIZE);
         } // end of testBigIntegerNegativeSize()
 
         @Test
@@ -878,6 +1198,42 @@ public final class CodecTest
         } // end of testEnumCodecBufferUnderflow()
 
         @Test
+        public void testEnumCodecInvalidOrdinal0()
+        {
+            final int valueIn = -1;
+            final int length = Integer.BYTES;
+            final EnumCodec<TestState> codec =
+                EnumCodec.getCodec(TestState.class);
+            final EfsInputBuffer inputBuffer =
+                EfsInputBuffer.wrap(
+                    0, length, encodeInteger(valueIn));
+
+            assertThatThrownBy(() -> codec.decode(inputBuffer))
+                .isInstanceOf(DecodeException.class)
+                .hasMessage(EnumCodec.INVALID_ORDINAL,
+                            TestState.class.getName(),
+                            valueIn);
+        } // end of testEnumCodecInvalidOrdinal0()
+
+        @Test
+        public void testEnumCodecInvalidOrdinal1()
+        {
+            final int valueIn = (TestState.values()).length;
+            final int length = Integer.BYTES;
+            final EnumCodec<TestState> codec =
+                EnumCodec.getCodec(TestState.class);
+            final EfsInputBuffer inputBuffer =
+                EfsInputBuffer.wrap(
+                    0, length, encodeInteger(valueIn));
+
+            assertThatThrownBy(() -> codec.decode(inputBuffer))
+                .isInstanceOf(DecodeException.class)
+                .hasMessage(EnumCodec.INVALID_ORDINAL,
+                            TestState.class.getName(),
+                            valueIn);
+        } // end of testEnumCodecInvalidOrdinal1()
+
+        @Test
         public void testFileCodecBufferUnderflow()
         {
             assertDecodeUnderflow(FileCodec.getCodec());
@@ -938,6 +1294,22 @@ public final class CodecTest
         } // end of testURICodecBufferUnderflow()
 
         @Test
+        public void testURICodecInvalidURI()
+        {
+            final String valueIn = "[foo.bar/baz]";
+            final int length =
+                (valueIn.length() + Integer.BYTES);
+            final URICodec codec = URICodec.getCodec();
+            final EfsInputBuffer inputBuffer =
+                EfsInputBuffer.wrap(
+                    0, length, encodeString(valueIn));
+
+            assertThatThrownBy(() -> codec.decode(inputBuffer))
+                .isInstanceOf(DecodeException.class)
+                .hasMessage(URICodec.INVALID_URI, valueIn);
+        } // end of testURICodecInvalidURI()
+
+        @Test
         public void testUUIDCodecBufferUnderflow()
         {
             assertDecodeUnderflow(UUIDCodec.getCodec());
@@ -992,20 +1364,6 @@ public final class CodecTest
         {
             assertDecodeUnderflow(ZonedDateTimeCodec.getCodec());
         } // end of testZonedDateTimeCodecBufferUnderflow()
-
-        @Test
-        public void testURICodecInvalidURI()
-        {
-            final String valueIn = "[foo.bar/baz]";
-            final int length = valueIn.length();
-            final URICodec codec = URICodec.getCodec();
-            final EfsInputBuffer inputBuffer =
-                EfsInputBuffer.wrap(
-                    0, length, encodeString(valueIn));
-
-            assertThatThrownBy(() -> codec.decode(inputBuffer))
-                .isInstanceOf(DecodeException.class);
-        } // end of testURICodecInvalidURI()
 
         private <T> void assertDecodeUnderflow(final IDecoder<T> decoder)
         {
@@ -1072,11 +1430,12 @@ public final class CodecTest
         @Test
         public void testArrayCodecExceedsMaxSize()
         {
-            final int size = (ArrayCodec.MAX_ARRAY_SIZE + 1);
+            final int maxSize = 64;
+            final int size = (maxSize + 1);
             final String[] value = new String[size];
             final ArrayCodec<String, StringCodec> codec =
                 ArrayCodec.getCodec(
-                    String.class, sStringCodec);
+                    String.class, sStringCodec, maxSize);
             final EfsOutputBuffer outputBuffer =
                 EfsOutputBuffer.
                 wrap(0,
@@ -1085,8 +1444,35 @@ public final class CodecTest
             assertThatThrownBy(
                 () -> codec.encode(value, outputBuffer))
                 .isInstanceOf(EncodeException.class)
-                .hasMessage(ArrayCodec.ARRAY_TOO_BIG);
+                .hasMessage(ArrayCodec.ARRAY_TOO_BIG,
+                            maxSize);
         } // end of testArrayCodecExceedsMaxSize()
+
+        @Test
+        public void testListCodecBufferOverflow()
+        {
+            assertEncodeOverflow(
+                ListCodec.getCodec(sStringCodec),
+                List.of("overflow"));
+        } // end of testListCodecBufferOverflow()
+
+        @Test
+        public void testListCodecExceedsMaxSizeOnEncode()
+        {
+            final int maxSize = 1;
+            final List<String> value =
+                List.of("alpha", "beta");
+            final ListCodec<String, StringCodec> codec =
+                ListCodec.getCodec(sStringCodec, maxSize);
+            final EfsOutputBuffer outputBuffer =
+                EfsOutputBuffer.wrap(
+                    0, new UnsafeBuffer(new byte[BUFFER_SIZE]));
+
+            assertThatThrownBy(() -> codec.encode(value, outputBuffer))
+                .isInstanceOf(EncodeException.class)
+                .hasMessage(
+                    String.format(ListCodec.LIST_TOO_BIG, maxSize));
+        } // end of testListCodecExceedsMaxSizeOnEncode()
 
         @Test
         public void testBigDecimalCodecBufferOverflow()
@@ -1149,7 +1535,7 @@ public final class CodecTest
         public void testClassCodecBufferOverflow()
         {
             assertEncodeOverflow(
-                ClassCodec.<String>getCodec(), String.class);
+                ClassCodec.getCodec(), String.class);
         } // end of testClassCodecBufferOverflow()
 
         @Test
@@ -1477,6 +1863,34 @@ public final class CodecTest
 
         return (builder.toString());
     } // end of generateReallyBigString(int)
+
+    private EfsStringInfo generateStringInfo(final String charsetName,
+                                             final int maxSize)
+    {
+        final EfsStringInfo retval =
+            new EfsStringInfo()
+            {
+                @Override
+                public String charset()
+                {
+                    return (charsetName);
+                } // end of charset()
+
+                @Override
+                public int maximumSize()
+                {
+                    return (maxSize);
+                } // end of maximumSize()
+
+                @Override
+                public Class<? extends Annotation> annotationType()
+                {
+                    return (EfsStringInfo.class);
+                } // end of annotationType()
+            };
+
+        return (retval);
+    } // end of generateStringInfo(String, int)
 
 //---------------------------------------------------------------
 // Inner classes.

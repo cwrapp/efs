@@ -73,6 +73,7 @@ public final class ReplyAgent
                pingKey,
                pongKey);
 
+        mWallClock = wallClock;
         mLogicalClock = 0L;
     } // end of ReplyAgent()
 
@@ -89,41 +90,73 @@ public final class ReplyAgent
     {
         final long timestamp = System.nanoTime();
         final PerformanceEvent pEvent = event.event();
-        final int eventIndex = pEvent.index;
+        final int eventIndex = pEvent.getIndex();
         final EfsDispatchTarget<EfsEnvelope<PerformanceEvent>> reply =
-            pEvent.reply;
-        final long delta = (timestamp - pEvent.nanotime);
+            pEvent.getReply();
+        final long delta = (timestamp - pEvent.getNanotime());
         final int deltaCount = mLatencyTracker.addDelta(delta);
 
-        sLogger.debug("{}: received performance event {}, max {}.",
-                      mAgentName,
-                      deltaCount,
-                      mTotalEventCount);
-
-        // Has total event count reached?
-        // Is pong topic up?
-        if (deltaCount < mTotalEventCount && mPongFlag)
+        // Is the subscription still open?
+        if (!mSubscription.isOpen())
         {
-            final PerformanceEvent pong =
-                new PerformanceEvent(
-                    eventIndex, System.nanoTime(), null);
-            final Instant pubTime =
-                (mWallClock.instant()).plusNanos(delta);
+            // No. Ignore this event
+        }
+        else
+        {
+            sLogger.debug(
+                "{}: received performance event {}, max {}.",
+                mAgentName,
+                deltaCount,
+                mTotalEventCount);
 
-            sLogger.debug("{}: echoing performance event {}.",
-                          mAgentName,
-                          eventIndex);
+            // Has total event count reached?
+            // Is pong topic up?
+            if (deltaCount >= mTotalEventCount || !mPongFlag)
+            {
+                // Either reached the limit or the subscription
+                // is down. Either way, drop the subscription.
+                sLogger.info(
+                    "{}: {} event limit reached, closing {} subscription.",
+                    mAgentName,
+                    mTotalEventCount,
+                    mSubscription.topicKey());
 
-            reply.dispatch(
-                new EfsEnvelope<>(mBus.busName(),
-                                  pubTime,
-                                  this,
-                                  mLogicalClock++,
-                                  pong));
+                try
+                {
+                    mSubscription.close();
+                }
+                catch (Exception jex)
+                {
+                    sLogger.warn(
+                        "{}: {} subscription close failure.",
+                        mAgentName,
+                        mSubscription.topicKey(),
+                        jex);
+                }
+            }
+            else
+            {
+                final PerformanceEvent pong =
+                    new PerformanceEvent(
+                        eventIndex, System.nanoTime(), null);
+                final Instant pubTime =
+                    (mWallClock.instant()).plusNanos(delta);
 
-            mWallClock =
-                Clock.offset(
-                    mWallClock, Duration.ofNanos(delta));
+                sLogger.debug("{}: echoing performance event {}.",
+                              mAgentName,
+                              eventIndex);
+
+                reply.dispatch(
+                    new EfsEnvelope<>(mBus.busName(),
+                                      pubTime,
+                                      this,
+                                      mLogicalClock++,
+                                      pong));
+
+                mWallClock =
+                    Clock.offset(
+                        mWallClock, Duration.ofNanos(delta));
+            }
         }
     } // end of onEvent(PerformanceEvent)
 

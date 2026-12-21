@@ -42,6 +42,7 @@ import net.sf.eBus.util.Validator;
 import org.efs.activator.config.EfsActivatorConfig;
 import org.efs.activator.event.ActivatorEvent;
 import org.efs.activator.event.ActivatorEvent.StepState;
+import org.efs.dispatcher.EfsDispatchTarget;
 import org.efs.dispatcher.EfsDispatcher;
 import org.efs.dispatcher.IEfsAgent;
 import org.efs.logging.AsyncLoggerFactory;
@@ -170,7 +171,7 @@ public final class EfsActivator
      * Registered agents listening for activator events. Maps
      * agent name to its activator listener instance.
      */
-    private final Map<String, ActivatorListener> mListeners;
+    private final Map<String, EfsDispatchTarget<ActivatorEvent>> mListeners;
 
     /**
      * Currently executing this workflow.
@@ -439,7 +440,7 @@ public final class EfsActivator
     /**
      * Registers agent for listening to activator state changes.
      * {@code ActivatorEvent}s are delivered to agent via the
-     * given callback.
+     * given callback target.
      * <p>
      * Please note that an agent may only have one current
      * registration. If you wish to change the activation event
@@ -463,20 +464,13 @@ public final class EfsActivator
     public void registerListener(@Nonnull final Consumer<ActivatorEvent> callback,
                                  @Nonnull final IEfsAgent agent)
     {
-        Objects.requireNonNull(callback, NULL_CALLBACK);
-        Objects.requireNonNull(agent, NULL_AGENT);
+        final EfsDispatchTarget<ActivatorEvent> target =
+            new EfsDispatchTarget<>(callback, agent);
 
-        // Is this agent registered with a dispatcher.
-        if (!EfsDispatcher.isRegistered(agent))
-        {
-            throw (
-                new IllegalStateException(UNREGISTERED_AGENT));
-        }
+        mListeners.put(agent.name(), target);
 
-        mListeners.put(agent.name(),
-                       new ActivatorListener(callback, agent));
-
-        sLogger.info("{} registered.", agent.name());
+        sLogger.info("activation listener {} registered.",
+                     agent.name());
     } // end of registerListener(Consumer<>, IEfsAgent)
 
     /**
@@ -1144,59 +1138,4 @@ public final class EfsActivator
         // end of Set Methods.
         //-------------------------------------------------------
     } // end of class AgentInfo
-
-    /**
-     * Contains activator listener agent and callback lambda.
-     */
-    private static final class ActivatorListener
-    {
-    //-----------------------------------------------------------
-    // Member data.
-    //
-
-        //-------------------------------------------------------
-        // Locals.
-        //
-
-        /**
-         * Dispatch activator event to this callback. Set to
-         * {@code null} when
-         * {@link #deregisterListener(IEfsAgent) deregistering}
-         * a listener.
-         */
-        @Nullable private final Consumer<ActivatorEvent> mCallback;
-
-        /**
-         * Dispatch activator event to this agent.
-         */
-        private final IEfsAgent mAgent;
-
-    //-----------------------------------------------------------
-    // Member methods.
-    //
-
-        //-------------------------------------------------------
-        // Constructors.
-        //
-
-        private ActivatorListener(final Consumer<ActivatorEvent> callback,
-                                  final IEfsAgent agent)
-        {
-            mCallback = callback;
-            mAgent = agent;
-        } // end of ActivatorListener(Consumer<>, IEfsAgent)
-
-        //
-        // end of Constructors.
-        //-------------------------------------------------------
-
-        /**
-         * Forwards activator event to agent.
-         * @param event forward this event to agent.
-         */
-        private void dispatch(final ActivatorEvent event)
-        {
-            EfsDispatcher.dispatch(mCallback, event, mAgent);
-        } // end of dispatcher(ActivatorEvent)
-    } // end of class ActivatorListener
 } // end of class EfsActivator

@@ -23,8 +23,11 @@ import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import javax.annotation.concurrent.ThreadSafe;
 import net.sf.eBus.util.MultiKey2;
+import org.efs.event.annotation.EfsStringInfo;
 import org.efs.net.EfsInputBuffer;
 import org.efs.net.EfsOutputBuffer;
+import org.efs.net.exception.DecodeException;
+import org.efs.net.exception.EncodeException;
 
 /**
  * Encodes/decodes a {@link String} object using a defined
@@ -76,6 +79,15 @@ public final class StringCodec
     public static final String NULL_CHARSET = "charset is null";
 
     /**
+     * If {@code EfsStringInfo.charset()} returns a value which
+     * cannot be translated into a {@code Charset}, than an
+     * {@code IllegalArgumentException} is thrown with message
+     * {@value}.
+     */
+    public static final String INVALID_CHARSET =
+        "%s is not a valid character set";
+
+    /**
      * If {@code maxSize} argument is &le; zero, then an
      * {@code IllegalArgumentException} is thrown with message
      * {@value}.
@@ -89,6 +101,13 @@ public final class StringCodec
      */
     public static final String NEGATIVE_SIZE =
        "decoded size < zero";
+
+    /**
+     * If {@code info} argument is {@code null}, then a
+     * {@code NullPointerException} is thrown with message
+     * {@value}.
+     */
+    public static final String NULL_INFO = "info is null";
 
     /**
      * If a {@code String value.length()} is &gt; maximum allowed
@@ -202,17 +221,8 @@ public final class StringCodec
     @Override
     public String decode(final EfsInputBuffer buffer)
     {
-        final int size;
+        final int size = buffer.getInt();
         final String retval;
-
-        try
-        {
-            size = buffer.getInt();
-        }
-        catch (Exception jex)
-        {
-            throw (new DecodeException(DECODE_FAILED, jex));
-        }
 
         if (size < 0)
         {
@@ -239,9 +249,10 @@ public final class StringCodec
             {
                 buffer.getBytes(b, 0, size);
             }
-            catch (Exception jex)
+            catch (DecodeException decodex)
             {
-                throw (new DecodeException(DECODE_FAILED, jex));
+                // Re-throw decode exception.
+                throw (decodex);
             }
 
             retval = new String(b, mCharset);
@@ -314,13 +325,13 @@ public final class StringCodec
     //
 
     /**
-     * Returns singleton {@code String} codec instance for given
-     * character set and maximum allowed encoded string length.
+     * Returns {@code String} codec instance for given character
+     * set and maximum allowed encoded string length.
      * @param charset character set used to encode string
      * instances.
      * @param maxSize maximum allowed <em>encoded</em> string
      * size in bytes.
-     * @return {@code StringCodec} singleton instance.
+     * @return {@code StringCodec} instance.
      */
     public static StringCodec getCodec(final Charset charset,
                                        final int maxSize)
@@ -341,6 +352,38 @@ public final class StringCodec
             sCodecs.computeIfAbsent(
                 key, t -> new StringCodec(charset, maxSize)));
     } // end of getCodec()
+
+    /**
+     * Returns {@code String} codec instance for character set
+     * and maximum allowed encoded string length based on values
+     * provided by {@code EfsStringInfo} annotation settings.
+     * @param info annotation contains character set
+     * <em>name</em> and maximum allowed encoded string size.
+     * @return {@code StringCodec} instance.
+     */
+    public static StringCodec getCodec(final EfsStringInfo info)
+    {
+        final String charsetName;
+        final Charset charset;
+
+        Objects.requireNonNull(info, NULL_INFO);
+
+        charsetName = info.charset();
+
+        try
+        {
+            charset = Charset.forName(info.charset());
+        }
+        catch (Exception jex)
+        {
+            throw (
+                new IllegalArgumentException(
+                    String.format(INVALID_CHARSET, charsetName),
+                    jex));
+        }
+
+        return (getCodec(charset, info.maximumSize()));
+    } // end of getCodec(EfsStringInfo)
 
     //
     // end of Get Methods.

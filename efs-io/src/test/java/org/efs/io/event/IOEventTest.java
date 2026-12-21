@@ -16,17 +16,17 @@
 
 package org.efs.io.event;
 
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Future.State;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
+import java.util.Iterator;
+import java.util.concurrent.CountDownLatch;
+import java.util.function.Supplier;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.awaitility.Awaitility.await;
+import org.efs.io.EfsRow;
 import org.efs.io.TradeEvent;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import static org.mockito.Mockito.mock;
 
 /**
  *
@@ -78,66 +78,48 @@ public class IOEventTest
     //
 
     @Test
-    public void openInternalEventGetTimeout()
+    public void openInternalNullDoneSignal()
     {
-        final long timeout = 100L;
-        final TimeUnit timeunit = TimeUnit.MILLISECONDS;
-        final OpenInternalEvent<TradeEvent> openEvent =
-            new OpenInternalEvent<>(null);
-
-        assertThat(openEvent.cancel(true)).isFalse();
-        assertThat(openEvent.isCancelled()).isFalse();
-        assertThat(openEvent.isDone()).isFalse();
-        assertThat(openEvent.state()).isEqualTo(State.RUNNING);
+        final CountDownLatch doneSignal = null;
+        final Supplier<Iterator<EfsRow<TradeEvent>>> initializer =
+            null;
 
         assertThatThrownBy(
-            () -> openEvent.get(timeout, timeunit))
-            .isInstanceOf(TimeoutException.class);
-
-        assertThat(openEvent.state()).isEqualTo(State.FAILED);
-        assertThat(openEvent.exceptionNow())
-            .isInstanceOf(TimeoutException.class);
+            () -> new OpenInternalEvent<>(doneSignal,
+                                          initializer))
+            .isInstanceOf(NullPointerException.class)
+            .hasMessage(OpenInternalEvent.NULL_SIGNAL);
     } // end of openInternalEventGetTimeout()
 
     @Test
-    public void openInternalEventGetNoTimeout()
+    public void openInternalNullSupplier()
     {
-        final long timeout = 1_000L;
-        final TimeUnit timeunit = TimeUnit.MILLISECONDS;
+        final CountDownLatch doneSignal = new CountDownLatch(1);
+        final Supplier<Iterator<EfsRow<TradeEvent>>> initializer =
+            null;
         final OpenInternalEvent<TradeEvent> openEvent =
-            new OpenInternalEvent<>(null);
-        State result = null;
-        Exception exception = null;
+            new OpenInternalEvent<>(doneSignal, initializer);
 
-        await().atMost((timeout / 2), timeunit)
-               .until(
-                   () ->
-                   {
-                       openEvent.completed(State.SUCCESS, null);
-
-                       return (true);
-                   });
-
-        try
-        {
-            result = openEvent.get(timeout, timeunit);
-        }
-        catch (InterruptedException interrupt)
-        {
-            (Thread.currentThread()).interrupt();
-        }
-        catch (ExecutionException |
-               TimeoutException jex)
-        {
-            exception = jex;
-        }
-
-        assertThat(result).isEqualTo(State.SUCCESS);
-        assertThat(exception).isNull();
-        assertThat(openEvent.isDone()).isTrue();
-        assertThat(openEvent.state()).isEqualTo(State.SUCCESS);
-        assertThat(openEvent.exceptionNow()).isNull();
+        assertThat(openEvent).isNotNull();
+        assertThat(openEvent.doneSignal()).isSameAs(doneSignal);
+        assertThat(openEvent.initializer()).isNull();
     } // end of openInternalEventGetNoTimeout()
+
+    @Test
+    @SuppressWarnings ("unchecked")
+    public void openInternalNonnullSupplier()
+    {
+        final CountDownLatch doneSignal = new CountDownLatch(1);
+        final Supplier<Iterator<EfsRow<TradeEvent>>> initializer =
+            mock(Supplier.class);
+        final OpenInternalEvent<TradeEvent> openEvent =
+            new OpenInternalEvent<>(doneSignal, initializer);
+
+        assertThat(openEvent).isNotNull();
+        assertThat(openEvent.doneSignal()).isSameAs(doneSignal);
+        assertThat(openEvent.initializer())
+            .isSameAs(initializer);
+    } // end of openInternalNonnullSupplier()
 
     @Test
     public void createConnectReplyNullResult()

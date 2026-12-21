@@ -22,6 +22,7 @@ import java.nio.charset.StandardCharsets;
 import javax.annotation.concurrent.ThreadSafe;
 import org.efs.net.EfsInputBuffer;
 import org.efs.net.EfsOutputBuffer;
+import org.efs.net.exception.EncodeException;
 
 /**
  * Encodes, decodes {@code File} instance.

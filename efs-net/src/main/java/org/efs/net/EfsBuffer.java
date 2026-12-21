@@ -154,7 +154,9 @@ public abstract class EfsBuffer
     {
         mMinOffset = offset;
         mLength = length;
-        mMaxOffset = ((offset + length) - 1);
+
+        final int maxOffset = ((offset + length) - 1);
+        mMaxOffset = (maxOffset < 0 ? 0 : maxOffset);
 
         mOffset = offset;
     } // end of EfsBuffer(int, int)

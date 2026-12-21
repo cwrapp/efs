@@ -29,8 +29,10 @@ import java.util.function.Consumer;
 import org.efs.dispatcher.EfsDispatcher;
 import org.efs.dispatcher.IEfsAgent;
 import org.efs.event.IEfsEvent;
+import org.efs.io.EfsFile.Metrics;
 import org.efs.io.event.CancelInternalEvent;
 import org.efs.io.event.RetrievalCompleteEvent;
+import org.efs.io.event.RetrievalCompleteEvent.CompletionType;
 import org.efs.logging.AsyncLoggerFactory;
 import org.slf4j.Logger;
 
@@ -188,7 +190,7 @@ import org.slf4j.Logger;
  * The file invokes package-private methods
  * ({@link #matches(EfsRow)}, {@link #isAtEnd(EfsRow)},
  * {@link #postRow(EfsEnvelope, Metrics)},
- * {@link #doClose(Instant, CompletionType)}) to match
+ * {@link #doClose(Instant, CompletionType, boolean)}) to match
  * incoming events and notify the retrieval of completion.
  * </p>
  *
@@ -292,7 +294,7 @@ Thread.sleep(60_000);  // Run for 1 minute
  *     effect.
  *   </li>
  *   <li>
- *     {@link #doClose(Instant, CompletionType)}: Marks
+ *     {@link #doClose(Instant, CompletionType, boolean)}: Marks
  *     retrieval as completed (if not already) and invokes
  *     completion callback.
  *   </li>
@@ -474,21 +476,21 @@ public final class EfsRetrieval<E extends IEfsEvent>
     public void close()
         throws Exception
     {
+        final CompletionType type = CompletionType.USER_CANCEL;
+
         // Is this file connection open?
-        if (doClose(mEventFile.instant(),
-                    RetrievalCompleteEvent.CompletionType.USER_CANCEL))
+        if (doClose(mEventFile.instant(), type, false))
         {
-            final EfsFile<E> file =
-                (EfsFile<E>) mEventFile.eventFile();
+            final EfsFile<E> file = mEventFile.eventFile();
 
             // Yes, now it is closed. Inform the event file
             // of this fact so it can remove this now defunt
             // retrieval.
             EfsDispatcher.dispatch(file::onCancel,
                                    new CancelInternalEvent<>(mEventFile.instant(),
-                                                             RetrievalCompleteEvent.CompletionType.USER_CANCEL,
+                                                             type,
                                                              this),
-                                   mAgent);
+                                   file);
         }
     } // end of doClose()
 
@@ -499,6 +501,39 @@ public final class EfsRetrieval<E extends IEfsEvent>
     //-----------------------------------------------------------
     // Object Method Overrides.
     //
+
+    /**
+     * Returns {@code true} if {@code o} is a non-{@code null}
+     * retrieval with the same retrieval identifier;
+     * {@code false} otherwise.
+     * @param o comparison object.
+     * @return {@code true} if {@code o} is a non-{@code null}
+     * retrieval with the same retrieval identifier
+     */
+    @Override
+    public boolean equals(final Object o)
+    {
+        boolean retcode = (o == this);
+
+        if (!retcode && o instanceof EfsRetrieval)
+        {
+            final EfsRetrieval<?> r = (EfsRetrieval<?>) o;
+
+            retcode = (mId == r.mId);
+        }
+
+        return (retcode);
+    } // end of equals(Object)
+
+    /**
+     * Returns retrieval identifier as hash code.
+     * @return retrieval identifier.
+     */
+    @Override
+    public int hashCode()
+    {
+        return (mId);
+    } // end of hashCode()
 
     @Override
     public String toString()
@@ -528,7 +563,7 @@ public final class EfsRetrieval<E extends IEfsEvent>
      */
     public boolean isCompleted()
     {
-        return mCompletionFlag.get();
+        return (mCompletionFlag.get());
     } // end of isCompleted()
 
     /**
@@ -541,7 +576,7 @@ public final class EfsRetrieval<E extends IEfsEvent>
     @Nullable
     public RetrievalCompleteEvent.CompletionType completionType()
     {
-        return mCompletionType.get();
+        return (mCompletionType.get());
     } // end of completionType()
 
     /**
@@ -551,7 +586,7 @@ public final class EfsRetrieval<E extends IEfsEvent>
      */
     public int id()
     {
-        return mId;
+        return (mId);
     } // end of id()
 
     /**
@@ -560,7 +595,7 @@ public final class EfsRetrieval<E extends IEfsEvent>
      */
     public IEfsAgent agent()
     {
-        return mAgent;
+        return (mAgent);
     } // end of agent()
 
     /**
@@ -569,7 +604,7 @@ public final class EfsRetrieval<E extends IEfsEvent>
      */
     public EfsInterval interval()
     {
-        return mInterval;
+        return (mInterval);
     } // end of interval()
 
     /**
@@ -583,7 +618,7 @@ public final class EfsRetrieval<E extends IEfsEvent>
      */
     /* package */ boolean isAtEnd(final EfsRow<E> row)
     {
-        return !mIntervalEndQuery.matches(row, NO_OPTS);
+        return (!mIntervalEndQuery.matches(row, NO_OPTS));
     } // end of isAtEnd(Instant, long)
 
     //
@@ -601,14 +636,12 @@ public final class EfsRetrieval<E extends IEfsEvent>
      * @param beginQuery beginning interval query.
      * @param endQuery ending interval query.
      */
-    /* package */
-    Query<EfsRow<E>> intervalQuery(
-                                   final Query<EfsRow<E>> beginQuery,
-                                   final Query<EfsRow<E>> endQuery)
+    /* package */ Query<EfsRow<E>> intervalQuery(final Query<EfsRow<E>> beginQuery,
+                                                 final Query<EfsRow<E>> endQuery)
     {
         mIntervalEndQuery = endQuery;
-        mRowQuery
-        = QueryFactory.and(beginQuery, endQuery, mUserQuery);
+        mRowQuery =
+            QueryFactory.and(beginQuery, endQuery, mUserQuery);
         return mRowQuery;
     } // end of intervalQuery(Query, Query)
 
@@ -626,34 +659,49 @@ public final class EfsRetrieval<E extends IEfsEvent>
      * @return {@code true} if row and event satisfy interval
      * and user event queries.
      */
-    /* package */
-    boolean matches(final EfsRow<E> row)
+    /* package */ boolean matches(final EfsRow<E> row)
     {
         return mRowQuery.matches(row, NO_OPTS);
     } // end of matches(EfsRow)
 
     /**
-     * Dispatches event row to retrieval agent.
+     * Returns {@code true} if event row is successfully
+     * dispatched to retrieval agent; {@code false} if dispatch
+     * fails.
      * @param row postRow this row to agent.
      * @param metrics used to track event dispatch failures.
-     * @throws IllegalStateException
-     * if target agent's event queue is full.
+     * @return {@code true} if event row is successfully
+     * dispatched to retrieval agent.
      */
-    /* package */
-    void postRow(final EfsRow<E> row,
-                 final EfsFile.Metrics<E> metrics)
+    /* package */ boolean postRow(final EfsRow<E> row,
+                                  final EfsFile.Metrics<E> metrics)
     {
+        boolean retcode = true;
+
         try
         {
             EfsDispatcher.dispatch(mEventCB, row, mAgent);
         }
         catch (Exception jex)
         {
-            // Increment dispatch failure and re-throw
-            // exception to caller.
+            // Row posting failure means that target agent's
+            // event queue is full, therefore there is no
+            // reason to continue posting rows to the agent.
+            sLogger.warn(
+                "{}: attempt to post row {} to agent {} failed; event queue full; retrieval terminated.",
+                (mEventFile.eventFile()).topicKey(),
+                row,
+                mAgent.name(),
+                jex);
+
+            // Increment dispatch failure and return false to
+            // let caller know that agent crashed.
             metrics.incrementDispatchFailure();
-            throw jex;
+
+            retcode = false;
         }
+
+        return (retcode);
     } // end of postRow(EfsRow<>, Metrics<>)
 
     /**
@@ -662,12 +710,15 @@ public final class EfsRetrieval<E extends IEfsEvent>
      * @param timestamp time retrieval reached completion.
      * @param completionType reason retrieval is being
      * closed.
+     * @param isCrashed {@code true} if this close is due to an
+     * agent crash.
      * @return {@code true} if retrieval was open and
      * subsequently closed.
      */
     @SuppressWarnings (value = "unchecked")
-    boolean doClose(final Instant timestamp,
-                    final RetrievalCompleteEvent.CompletionType completionType)
+    /* package */ boolean doClose(final Instant timestamp,
+                                  final CompletionType completionType,
+                                  final boolean isCrashed)
     {
         final boolean retcode =
             mCompletionFlag.compareAndSet(false, true);
@@ -675,8 +726,10 @@ public final class EfsRetrieval<E extends IEfsEvent>
         // Is this retrieval request completed?
         if (retcode)
         {
-            sLogger.debug("Retrieval {}: completed, {}",
-                          mId, completionType);
+            sLogger.debug("Retrieval {}: completed, {}, {} crashed",
+                          mId,
+                          completionType,
+                          (isCrashed ? "is" : "is not"));
 
             // No, mark this request as completed and have
             // the event file cancel this request.
@@ -685,19 +738,36 @@ public final class EfsRetrieval<E extends IEfsEvent>
             // Remove this retrieval from the agent's list.
             mEventFile.retrievalComplete(this);
 
-            // Let the agent know this retrieval is completed.
-            try
+            // Is this close in response to an agent crash.
+            if (!isCrashed)
             {
-                EfsDispatcher.dispatch(mCompletionCB,
-                                       new RetrievalCompleteEvent(completionType,
-                                                                  timestamp,
-                                                                  this),
-                                       mAgent);
-            }
-            catch (Exception jex)
-            {
-                sLogger.warn("Failed to dispatch retrieval completion to agent {}",
-                             mAgent.name());
+                // No. Let agent know this retrieval is
+                // completed.
+                try
+                {
+                    sLogger.debug(
+                        "Retrieval {}: posting completion event to agent {}.",
+                        mId,
+                        mAgent.name());
+
+                    EfsDispatcher.dispatch(
+                        mCompletionCB,
+                        new RetrievalCompleteEvent(completionType,
+                                                   timestamp,
+                                                   this),
+                        mAgent);
+                }
+                catch (Exception jex)
+                {
+                    // If unable to dispatch retrieval complete
+                    // event, there is no other work to do. Ignore
+                    // this.
+
+                    sLogger.warn(
+                        "Retrieval {}: failed to dispatch retrieval completion to agent {}",
+                        mId,
+                        mAgent.name());
+                }
             }
         }
 

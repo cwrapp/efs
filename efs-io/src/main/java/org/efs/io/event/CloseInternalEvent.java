@@ -51,13 +51,15 @@ public final class CloseInternalEvent
     //
 
     /**
-     * Creates a new instance of CloseInternalEvent.
+     * Creates a new internal close event.
+     * @param doneSignal count down latch used to signal when
+     * file closure is complete.
      */
     @SuppressWarnings({"java:S1186"})
-    public CloseInternalEvent()
+    public CloseInternalEvent(final CountDownLatch doneSignal)
     {
-        mDoneSignal = new CountDownLatch(1);
-    } // end of CloseInternalEvent()
+        mDoneSignal = doneSignal;
+    } // end of CloseInternalEvent(CountDownLatch)
 
     //
     // end of Constructors.

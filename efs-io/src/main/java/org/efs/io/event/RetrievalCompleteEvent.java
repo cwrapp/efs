@@ -59,6 +59,15 @@ public final class RetrievalCompleteEvent<E extends IEfsEvent>
         USER_CANCEL,
 
         /**
+         * Retrieval failure due to agent event queue being full.
+         * When this occurs, there is an attempt to post a
+         * retrieval complete event to the agent (which may fail
+         * because the event queue is still full) and
+         * retrieval will be removed from efs event file.
+         */
+        AGENT_DISPATCH_FAILURE,
+
+        /**
          * Allowed concurrent retrieval limit exceeded.
          */
         RESOURCE_EXHAUSTED,

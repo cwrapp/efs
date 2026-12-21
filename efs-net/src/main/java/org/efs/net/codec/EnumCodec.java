@@ -22,6 +22,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import javax.annotation.concurrent.ThreadSafe;
 import org.efs.net.EfsInputBuffer;
 import org.efs.net.EfsOutputBuffer;
+import org.efs.net.exception.DecodeException;
+import org.efs.net.exception.EncodeException;
 
 /**
  * Encodes and decodes enum constants using their ordinal values.
@@ -35,7 +37,7 @@ import org.efs.net.EfsOutputBuffer;
  */
 
 @ThreadSafe
-public class EnumCodec<E extends Enum<?>>
+public final class EnumCodec<E extends Enum<?>>
     implements ICodec<E>
 {
 //---------------------------------------------------------------
@@ -128,15 +130,6 @@ public class EnumCodec<E extends Enum<?>>
      * {@inheritDoc}
      */
     @Override
-    public Class<?> encodedClass()
-    {
-        return (mEnumClass);
-    } // end of encodedClass()
-
-    /**
-     * {@inheritDoc}
-     */
-    @Override
     public E decode(final EfsInputBuffer buffer)
     {
         final int ordinal;
@@ -145,9 +138,10 @@ public class EnumCodec<E extends Enum<?>>
         {
             ordinal = buffer.getInt();
         }
-        catch (Exception jex)
+        catch (DecodeException decodex)
         {
-            throw (new DecodeException("enum decode failed", jex));
+            // Catch and re-throw decode exceptions.
+            throw (decodex);
         }
 
         if (ordinal < 0 || ordinal >= mValues.length)
@@ -162,6 +156,15 @@ public class EnumCodec<E extends Enum<?>>
 
         return (mValues[ordinal]);
     } // end of decode(EfsInputBuffer)
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public Class<?> encodedClass()
+    {
+        return (mEnumClass);
+    } // end of encodedClass()
 
     /**
      * {@inheritDoc}

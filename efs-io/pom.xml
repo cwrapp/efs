@@ -26,7 +26,7 @@ limitations under the License.
   <parent>
     <groupId>io.github.cwrapp</groupId>
     <artifactId>efs-parent</artifactId>
-    <version>0.8.0</version>
+    <version>0.8.1</version>
   </parent>
 
   <artifactId>efs-io</artifactId>
@@ -75,6 +75,12 @@ limitations under the License.
     <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter-engine</artifactId>
+    </dependency>
+
+    <!-- This dependency is need for TestNamePrinter. -->
+    <dependency>
+      <groupId>org.junit.platform</groupId>
+      <artifactId>junit-platform-launcher</artifactId>
     </dependency>
 
     <dependency>
