@@ -349,6 +349,40 @@ public final class ScheduledExecutorTest
     } // end of singleTimerUnregisteredAgent()
 
     @Test
+    public void singleTimerDispatchFailureCancelsTimer()
+    {
+        final EfsScheduledExecutor executor =
+            new EfsScheduledExecutor(mService);
+        final CountDownLatch signal =
+            new CountDownLatch(1);
+        final String timerName = "dispatch-failure-timer";
+        final TimerAgent agent =
+            new TimerAgent(nextAgentName(), signal, executor);
+        final Duration delay = Duration.ofMillis(100L);
+
+        EfsDispatcher.register(agent, TEST_AGENT_DISPATCHER);
+
+        final ScheduledFuture<?> timer =
+            executor.schedule(timerName,
+                              null,
+                              agent::onTimeout,
+                              agent,
+                              delay);
+
+        assertThat(timer.isCancelled()).isFalse();
+
+        EfsDispatcher.deregister(agent);
+
+        await().atMost(Duration.ofSeconds(2L))
+            .untilAsserted(
+                () ->
+                {
+                    assertThat(timer.isCancelled()).isTrue();
+                    assertThat(timer.isDone()).isTrue();
+                });
+    } // end of singleTimerDispatchFailureCancelsTimer()
+
+    @Test
     public void singleTimerExecutorShutdown()
     {
         final EfsScheduledExecutor executor =

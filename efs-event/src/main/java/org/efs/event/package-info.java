@@ -63,18 +63,11 @@
  *   </li>
  * </ul>
  * <h3>Metadata Annotations</h3>
- * <ul>
- *   <li>
- *     {@link org.efs.event.annotation.EfsCollectionInfo}:
- *     Method-level annotation specifying maximum allowed size
- *     for collection or array return types.
- *   </li>
- *   <li>
- *     {@link org.efs.event.annotation.EfsStringInfo}:
- *     Method-level annotation specifying character encoding and
- *     maximum encoded byte size for string return types.
- *   </li>
- * </ul>
+ * {@link org.efs.event.annotation.EfsEventInfo} is used to
+ * associate a unique identifier and version with an efs event
+ * class. This identifier, version pair is used when encoding,
+ * transmitting, and decoding an event instance. This is
+ * preferred to using a class name.
  *
  * <h2>Usage Pattern</h2>
  * <p>

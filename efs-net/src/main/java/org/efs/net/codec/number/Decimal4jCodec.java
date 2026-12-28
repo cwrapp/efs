@@ -22,9 +22,9 @@ import org.decimal4j.factory.DecimalFactory;
 import org.decimal4j.factory.Factories;
 import org.efs.net.EfsInputBuffer;
 import org.efs.net.EfsOutputBuffer;
+import org.efs.net.codec.ICodec;
 import org.efs.net.exception.DecodeException;
 import org.efs.net.exception.EncodeException;
-import org.efs.net.codec.ICodec;
 
 /**
  * Encodes and decodes {@code decimal4j} values as an unscaled
@@ -77,15 +77,6 @@ public final class Decimal4jCodec<D extends Decimal<?>>
     //
 
     /**
-     * {@inheritDoc}
-     */
-    @Override
-    public Class<?> encodedClass()
-    {
-        return (Decimal.class);
-    } // end of encodedClass()
-
-    /**
      * Returns decimal value decoded from input buffer.
      * @param buffer contains encoded decimal value at current
      * offset.
@@ -117,6 +108,15 @@ public final class Decimal4jCodec<D extends Decimal<?>>
 
         return (retval);
     } // end of decode(EfsInputBuffer)
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public Class<?> encodedClass()
+    {
+        return (Decimal.class);
+    } // end of encodedClass()
 
     /**
      * Encodes decimal value to given buffer returning output

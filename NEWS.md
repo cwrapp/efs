@@ -1,3 +1,21 @@
+# 0.8.2: December 28, 2026
+
+  - Expandec network codec support.
+    * Added `org.efs.net.codec.geo` package containing codecs
+      for `net.sf.eBusx.geo` geometry classes.
+    * Added `org.ef.net.codec.primitive` package containing codes
+      for `java.lang` primitive-equivalent classes. These codecs
+      are provided in case auto-boxing is either unavailable or
+      undeseriable.
+
+  - Removed annotations `EfsCollectionInfo`, `EfsStringInfo`,
+    `EfsCollectionInfo`, and `EfsEventFieldInfo` from package
+    `org.efs.event.annotation`. These annotations were
+    considered necessary for an envisioned automatic codec
+    generator. Such a generator is no longer considered necessary
+    as AI can be used to generate codecs based on a given efs
+    event file class.
+
 # 0.8.1: December 21, 2026
 
   - Improved dispatcher recovery and agent monitoring.

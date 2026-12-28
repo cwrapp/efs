@@ -19,6 +19,8 @@ Without this configuration present, some functionality in the IDE may be limited
     <spellchecker-wordlist xmlns="http://www.netbeans.org/ns/spellchecker-wordlist/1">
         <word>algos</word>
         <word>async</word>
+        <word>codec</word>
+        <word>codecs</word>
         <word>Disruptor's</word>
         <word>efs</word>
         <word>Enqueue</word>
@@ -29,6 +31,7 @@ Without this configuration present, some functionality in the IDE may be limited
         <word>homogenous</word>
         <word>javadoc</word>
         <word>programmatically</word>
+        <word>runtime</word>
         <word>typesafe</word>
     </spellchecker-wordlist>
 </project-shared-configuration>

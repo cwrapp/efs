@@ -83,6 +83,13 @@ public final class ListCodec<T, C extends ICodec<T>>
         "subtypeCodec is null";
 
     /**
+     * If {@code info} argument is {@code null}, then a
+     * {@code NullPointerException} is thrown with message
+     * {@value}.
+     */
+    public static final String NULL_INFO = "info is null";
+
+    /**
      * If a maximum allowed list size argument is &le; zero,
      * then a {@code IllegalArgumentException} is thrown with
      * message {@value}.
@@ -291,8 +298,7 @@ public final class ListCodec<T, C extends ICodec<T>>
      * @return new list codec for given subtype, codec, and
      * maximum allowed size.
      * @throws NullPointerException
-     * if either {@code subtype} or {@code subtypeCodec} is
-     * {@code null}.
+     * if {@code subtypeCodec} is {@code null}.
      * @throws IllegalArgumentException
      * if {@code maxListSize} &le; zero.
      */

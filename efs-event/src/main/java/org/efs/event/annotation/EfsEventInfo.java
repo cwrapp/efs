@@ -31,7 +31,9 @@ import org.efs.event.IEfsEvent;
  * <p>
  * This annotation is used define an
  * {@code org.efs.net.codec.ICodec} for an {@link IEfsEvent}
- * instance.
+ * instance. All efs event classes which are transmitted across
+ * an Aeron publication are required to define
+ * {@code @EfsEventInfo}.
  * </p>
  *
  * @author <a href="mailto:rapp@acm.org">Charles W. Rapp</a>

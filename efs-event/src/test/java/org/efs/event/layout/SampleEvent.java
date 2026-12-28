@@ -1,18 +1,4 @@
 //
-// Copyright 2025 Charles W. Rapp
-//
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-//
-//      http://www.apache.org/licenses/LICENSE-2.0
-//
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
-//
 
 package org.efs.event.layout;
 
@@ -22,11 +8,8 @@ import java.util.List;
 import java.util.Objects;
 import net.sf.eBus.util.ValidationException;
 import net.sf.eBus.util.Validator;
-import org.efs.event.annotation.EfsCollectionInfo;
 import org.efs.event.IEfsEvent;
 import org.efs.event.IEfsEventBuilder;
-import org.efs.event.annotation.EfsStringInfo;
-
 
 /**
  * This event contains all supported efs data types providing
@@ -195,16 +178,9 @@ public final class SampleEvent
     //
 
     /**
-     * Returns event name. Please note that
-     * {@code @EfsStringInfo (maximumSize = MAX_NAME_LENGTH)} is
-     * set to a constant rather than a raw integer value. This
-     * allows the name length to be correctly validated in
-     * {@link Builder#setName(String)}. Changing the constant
-     * value automatically updates both the annotation and the
-     * setter validation.
+     * Returns event name.
      * @return event name.
      */
-    @EfsStringInfo (maximumSize = MAX_NAME_LENGTH)
     public String getName()
     {
         return (mName);
@@ -255,14 +231,11 @@ public final class SampleEvent
         return (mDirection);
     } // end of getDirection()
 
-    @EfsCollectionInfo (maximumSize = MAX_NUMBERS)
     public List<Integer> getNumbers()
     {
         return (mNumbers);
     } // end of getNumbers()
 
-    @EfsStringInfo (maximumSize = MAX_TEXT_LENGTH)
-    @EfsCollectionInfo (maximumSize = MAX_TEXT)
     public List<String> getText()
     {
         return (mText);

@@ -1,3 +1,6 @@
+[![License](https://img.shields.io/github/license/cwrapp/efs)](LICENSE)
+[![Javadoc](https://javadoc.io/badge2/io.github.cwrapp/efs-parent/javadoc.svg)](https://cwrapp.github.io/efs)
+
 A high-performance event-processing framework for Java 21 that guarantees virtual single-threaded access to agents, reducing synchronization overhead while supporting low-latency event delivery and access to historic and live event streams. Durable event persistence is not yet available.
 
 ## Table of Contents
@@ -44,7 +47,7 @@ after activation has completed.
   event processing.
 - **Event History and Delivery**: Supports historic, live, and
   combined event streams. Durable event persistence is planned
-  but is not available in 0.8.1.
+  but is not available in 2.
 - **Java 21 Native**: Built for modern Java and its latest
   language features.
 - **Async Logging**: Integrated asynchronous logging via `EfsDispatcher`
@@ -72,7 +75,7 @@ management, making it easy to pull in the required components:
         <dependency>
             <groupId>io.github.cwrapp</groupId>
             <artifactId>efs-bom</artifactId>
-            <version>0.8.1</version>
+            <version>0.8.2</version>
             <type>pom</type>
             <scope>import</scope>
         </dependency>
@@ -114,20 +117,20 @@ introduction, see the [Learning efs](#learning-efs) section, beginning with
 
 See [NEWS.md](NEWS.md) for detailed release notes and the changelog.
 
-### 0.8.1 Highlights and Compatibility
+### 0.8.2 Highlights and Compatibility
 
-- Dispatcher registration status listeners support monitoring and
-  cleanup when an agent's event queue overflows. The dispatcher also
-  retries scheduling ready agents that could not be placed on a run queue.
-- Networking adds `ListCodec`, configurable list and array size limits,
-  checked input-buffer bounds, and broader `ClassCodec` support.
-- Update imports for `EfsCollectionInfo` and `EfsStringInfo`, now in
-  `org.efs.event.annotation`, and for `EncodeException` and `DecodeException`,
-  now in `org.efs.net.exception`. `EfsFile.Builder.fileExhaust` now accepts an
-  `EfsDispatchTarget`; use `ConflationEvent.totalMissedEventCount()` instead
-  of the removed per-poll missed-count accessors.
-- `ClassCodec`'s encoded representation changed in 0.8.1. Keep the encoder
-  and decoder versions aligned when exchanging values encoded by `ClassCodec`.
+- Networking adds `org.efs.net.codec.geo` package containing
+  codecs for `net.sf.eBusx.geo` geometry classes.
+- Networking also added `org.efs.net.codec.primitive` package
+  containing codecs for `java.lang` primitive-equivalent classes.
+  These codecs are provided in case auto-boxing is unavailable.
+- Removed `EfsCollectionInfo`, `EfsStringInfo`,
+  `EfsCollectionInfo`, and `EfsEventFieldInfo` from package
+  `org.efs.event.annotation`. These annotations were
+  considered necessary for an envisioned automatic codec
+  generator. Such a generator is no longer considered necessary
+  as AI can be used to generate codecs based on a given efs event
+  file class.
 
 ### API Documentation
 
