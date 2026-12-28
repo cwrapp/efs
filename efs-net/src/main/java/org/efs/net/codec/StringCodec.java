@@ -23,7 +23,6 @@ import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import javax.annotation.concurrent.ThreadSafe;
 import net.sf.eBus.util.MultiKey2;
-import org.efs.event.annotation.EfsStringInfo;
 import org.efs.net.EfsInputBuffer;
 import org.efs.net.EfsOutputBuffer;
 import org.efs.net.exception.DecodeException;
@@ -77,15 +76,6 @@ public final class StringCodec
      * {@value}.
      */
     public static final String NULL_CHARSET = "charset is null";
-
-    /**
-     * If {@code EfsStringInfo.charset()} returns a value which
-     * cannot be translated into a {@code Charset}, than an
-     * {@code IllegalArgumentException} is thrown with message
-     * {@value}.
-     */
-    public static final String INVALID_CHARSET =
-        "%s is not a valid character set";
 
     /**
      * If {@code maxSize} argument is &le; zero, then an
@@ -182,15 +172,6 @@ public final class StringCodec
     //
 
     /**
-     * {@inheritDoc}
-     */
-    @Override
-    public Class<?> encodedClass()
-    {
-        return (String.class);
-    } // end of encodedClass()
-
-    /**
      * Private constructor used to create singleton class codec.
      * @param charset character set used to end string instance.
      * @param maxSize
@@ -260,6 +241,15 @@ public final class StringCodec
 
         return (retval);
     } // end of decode(EfsInputBuffer)
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public Class<?> encodedClass()
+    {
+        return (String.class);
+    } // end of encodedClass()
 
     /**
      * Encodes given string to the buffer using
@@ -352,38 +342,6 @@ public final class StringCodec
             sCodecs.computeIfAbsent(
                 key, t -> new StringCodec(charset, maxSize)));
     } // end of getCodec()
-
-    /**
-     * Returns {@code String} codec instance for character set
-     * and maximum allowed encoded string length based on values
-     * provided by {@code EfsStringInfo} annotation settings.
-     * @param info annotation contains character set
-     * <em>name</em> and maximum allowed encoded string size.
-     * @return {@code StringCodec} instance.
-     */
-    public static StringCodec getCodec(final EfsStringInfo info)
-    {
-        final String charsetName;
-        final Charset charset;
-
-        Objects.requireNonNull(info, NULL_INFO);
-
-        charsetName = info.charset();
-
-        try
-        {
-            charset = Charset.forName(info.charset());
-        }
-        catch (Exception jex)
-        {
-            throw (
-                new IllegalArgumentException(
-                    String.format(INVALID_CHARSET, charsetName),
-                    jex));
-        }
-
-        return (getCodec(charset, info.maximumSize()));
-    } // end of getCodec(EfsStringInfo)
 
     //
     // end of Get Methods.

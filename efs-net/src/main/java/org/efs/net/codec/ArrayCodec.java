@@ -145,7 +145,7 @@ public final class ArrayCodec<T, C extends ICodec<T>>
      * @param subType array contains elements of this type.
      * @param subTypeCodec codec used to encode, decode array
      * elements.
-     * @param maxArraySize codes accepts arrays that are at
+     * @param maxArraySize codec accepts arrays that are at
      * most this many elements.
      */
     private ArrayCodec(final Class<T> subType,
@@ -337,6 +337,7 @@ public final class ArrayCodec<T, C extends ICodec<T>>
             new ArrayCodec<>(
                 subtype, subtypeCodec, maxArraySize));
     } // end of getCodec(Class, C, int)
+
     //
     // end of Get Methods.
     //-----------------------------------------------------------

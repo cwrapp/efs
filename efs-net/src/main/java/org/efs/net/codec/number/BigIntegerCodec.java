@@ -106,15 +106,6 @@ public final class BigIntegerCodec
     //
 
     /**
-     * {@inheritDoc}
-     */
-    @Override
-    public Class<?> encodedClass()
-    {
-        return (BigInteger.class);
-    } // end of encodedClass()
-
-    /**
      * Returns a {@code BigInteger} instance decoded from buffer.
      * @param buffer contains encoded {@code BigInteger}
      * instance.
@@ -157,6 +148,15 @@ public final class BigIntegerCodec
 
         return (retval);
     } // end of decode(EfsInputBuffer)
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public Class<?> encodedClass()
+    {
+        return (BigInteger.class);
+    } // end of encodedClass()
 
     /**
      * Encodes given {@code BigInteger} value to buffer.

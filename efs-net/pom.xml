@@ -26,7 +26,7 @@ limitations under the License.
   <parent>
     <groupId>io.github.cwrapp</groupId>
     <artifactId>efs-parent</artifactId>
-    <version>0.8.1</version>
+    <version>0.8.2</version>
   </parent>
 
   <artifactId>efs-net</artifactId>
@@ -54,6 +54,11 @@ limitations under the License.
     <dependency>
       <groupId>net.sf.ebus</groupId>
       <artifactId>util</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>net.sf.ebus</groupId>
+      <artifactId>extensions</artifactId>
     </dependency>
 
     <dependency>

@@ -17,7 +17,6 @@
 package org.efs.net.codec;
 
 import java.io.File;
-import java.lang.annotation.Annotation;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.net.URI;
@@ -39,19 +38,51 @@ import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.UUID;
+import net.sf.eBusx.geo.BoundingBox;
+import net.sf.eBusx.geo.GeoCircle;
+import net.sf.eBusx.geo.GeoCollection;
+import net.sf.eBusx.geo.GeoEllipse;
+import net.sf.eBusx.geo.GeoLineString;
+import net.sf.eBusx.geo.GeoMultiLineString;
+import net.sf.eBusx.geo.GeoMultiPoint;
+import net.sf.eBusx.geo.GeoMultiPolygon;
+import net.sf.eBusx.geo.GeoObject.GeoType;
+import net.sf.eBusx.geo.GeoPoint;
+import net.sf.eBusx.geo.GeoPolygon;
+import net.sf.eBusx.geo.LineString;
+import net.sf.eBusx.geo.Position;
 import org.agrona.MutableDirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import org.decimal4j.api.Decimal;
 import org.decimal4j.immutable.Decimal2f;
-import org.efs.event.annotation.EfsStringInfo;
 import org.efs.net.EfsEventHeader;
 import org.efs.net.EfsInputBuffer;
 import org.efs.net.EfsOutputBuffer;
+import org.efs.net.codec.geo.BoundingBoxCodec;
+import org.efs.net.codec.geo.GeoCircleCodec;
+import org.efs.net.codec.geo.GeoCollectionCodec;
+import org.efs.net.codec.geo.GeoEllipseCodec;
+import org.efs.net.codec.geo.GeoLineStringCodec;
+import org.efs.net.codec.geo.GeoMultiLineStringCodec;
+import org.efs.net.codec.geo.GeoMultiPointCodec;
+import org.efs.net.codec.geo.GeoMultiPolygonCodec;
+import org.efs.net.codec.geo.GeoPointCodec;
+import org.efs.net.codec.geo.GeoPolygonCodec;
+import org.efs.net.codec.geo.LineStringCodec;
+import org.efs.net.codec.geo.PositionCodec;
 import org.efs.net.codec.number.BigDecimalCodec;
 import org.efs.net.codec.number.BigIntegerCodec;
 import org.efs.net.codec.number.Decimal4jCodec;
+import org.efs.net.codec.primitive.BooleanCodec;
+import org.efs.net.codec.primitive.ByteCodec;
+import org.efs.net.codec.primitive.CharacterCodec;
+import org.efs.net.codec.primitive.DoubleCodec;
+import org.efs.net.codec.primitive.FloatCodec;
+import org.efs.net.codec.primitive.IntegerCodec;
+import org.efs.net.codec.primitive.LongCodec;
+import org.efs.net.codec.primitive.ShortCodec;
 import org.efs.net.codec.time.DurationCodec;
 import org.efs.net.codec.time.InstantCodec;
 import org.efs.net.codec.time.LocalDateCodec;
@@ -119,6 +150,12 @@ public final class CodecTest
         StringCodec.getCodec(
             StringCodec.DEFAULT_CHARSET,
             StringCodec.DEFAULT_MAX_ALLOWED_SIZE);
+
+    private static final EnumCodec<GeoType> sGeoTypeCodec =
+        EnumCodec.getCodec(GeoType.class);
+
+    private static final BoundingBoxCodec sBoxCodec =
+        BoundingBoxCodec.getCodec();
 
 //---------------------------------------------------------------
 // Member methods.
@@ -205,6 +242,104 @@ public final class CodecTest
             assertThat(codec.encodedClass())
                 .isEqualTo(BigInteger.class);
         } // end of testBigIntegerCodec()
+
+        @Test
+        public void testBooleanCodec()
+        {
+            final BooleanCodec codec = BooleanCodec.getCodec();
+            final Boolean valueOut =
+                encodeAndDecode(codec, Boolean.TRUE);
+
+            assertThat(valueOut).isTrue();
+            assertThat(codec.encodedClass()).isEqualTo(Boolean.class);
+        } // end of testBooleanCodec()
+
+        @Test
+        public void testBooleanCodecFalse()
+        {
+            final Boolean valueOut =
+                encodeAndDecode(
+                    BooleanCodec.getCodec(), Boolean.FALSE);
+
+            assertThat(valueOut).isFalse();
+        } // end of testBooleanCodecFalse()
+
+        @Test
+        public void testByteCodec()
+        {
+            final ByteCodec codec = ByteCodec.getCodec();
+            final Byte valueOut =
+                encodeAndDecode(codec, (byte) -123);
+
+            assertThat(valueOut).isEqualTo((byte) -123);
+            assertThat(codec.encodedClass()).isEqualTo(Byte.class);
+        } // end of testByteCodec()
+
+        @Test
+        public void testCharacterCodec()
+        {
+            final CharacterCodec codec = CharacterCodec.getCodec();
+            final Character valueOut =
+                encodeAndDecode(codec, '\u03A9');
+
+            assertThat(valueOut).isEqualTo('\u03A9');
+            assertThat(codec.encodedClass()).isEqualTo(Character.class);
+        } // end of testCharacterCodec()
+
+        @Test
+        public void testDoubleCodec()
+        {
+            final DoubleCodec codec = DoubleCodec.getCodec();
+            final Double valueOut =
+                encodeAndDecode(codec, -12345.6789d);
+
+            assertThat(valueOut).isEqualTo(-12345.6789d);
+            assertThat(codec.encodedClass()).isEqualTo(Double.class);
+        } // end of testDoubleCodec()
+
+        @Test
+        public void testFloatCodec()
+        {
+            final FloatCodec codec = FloatCodec.getCodec();
+            final Float valueOut =
+                encodeAndDecode(codec, 123.25f);
+
+            assertThat(valueOut).isEqualTo(123.25f);
+            assertThat(codec.encodedClass()).isEqualTo(Float.class);
+        } // end of testFloatCodec()
+
+        @Test
+        public void testIntegerCodec()
+        {
+            final IntegerCodec codec = IntegerCodec.getCodec();
+            final Integer valueOut =
+                encodeAndDecode(codec, -123456);
+
+            assertThat(valueOut).isEqualTo(-123456);
+            assertThat(codec.encodedClass()).isEqualTo(Integer.class);
+        } // end of testIntegerCodec()
+
+        @Test
+        public void testLongCodec()
+        {
+            final LongCodec codec = LongCodec.getCodec();
+            final Long valueOut =
+                encodeAndDecode(codec, -1234567890123456789L);
+
+            assertThat(valueOut).isEqualTo(-1234567890123456789L);
+            assertThat(codec.encodedClass()).isEqualTo(Long.class);
+        } // end of testLongCodec()
+
+        @Test
+        public void testShortCodec()
+        {
+            final ShortCodec codec = ShortCodec.getCodec();
+            final Short valueOut =
+                encodeAndDecode(codec, (short) -12345);
+
+            assertThat(valueOut).isEqualTo((short) -12345);
+            assertThat(codec.encodedClass()).isEqualTo(Short.class);
+        } // end of testShortCodec()
 
         @Test
         public void testClassCodecObject()
@@ -466,6 +601,207 @@ public final class CodecTest
         } // end of testPeriodCodec()
 
         @Test
+        public void testPositionCodec()
+        {
+            final Position valueIn = geoPosition();
+            final Position valueOut =
+                encodeAndDecode(PositionCodec.getCodec(), valueIn);
+
+            assertThat(valueOut).isEqualTo(valueIn);
+            assertThat(PositionCodec.getCodec().encodedClass())
+                .isEqualTo(Position.class);
+        } // end of testPositionCodec()
+
+        @Test
+        public void testBoundingBoxCodec()
+        {
+            final BoundingBox valueIn = geoBoundingBox();
+            final BoundingBox valueOut =
+                encodeAndDecode(BoundingBoxCodec.getCodec(), valueIn);
+
+            assertThat(valueOut).isEqualTo(valueIn);
+            assertThat(BoundingBoxCodec.getCodec().encodedClass())
+                .isEqualTo(BoundingBox.class);
+        } // end of testBoundingBoxCodec()
+
+        @Test
+        public void testLineStringCodec()
+        {
+            final LineString valueIn = geoLineString();
+            final LineString valueOut =
+                encodeAndDecode(LineStringCodec.getCodec(), valueIn);
+
+            assertThat(valueOut).isEqualTo(valueIn);
+            assertThat(LineStringCodec.getCodec().encodedClass())
+                .isEqualTo(LineString.class);
+        } // end of testLineStringCodec()
+
+        @Test
+        public void testGeoPointCodec()
+        {
+            final GeoPoint valueIn =
+                GeoPoint.builder()
+                        .position(geoPosition())
+                        .boundingBox(geoBoundingBox())
+                        .build();
+            final GeoPoint valueOut =
+                encodeAndDecode(
+                    GeoPointCodec.getCodec(), valueIn);
+
+            assertThat(valueOut).isEqualTo(valueIn);
+            assertThat(GeoPointCodec.getCodec().encodedClass())
+                .isEqualTo(GeoPoint.class);
+        } // end of testGeoPointCodec()
+
+        @Test
+        public void testGeoCircleCodec()
+        {
+            final GeoCircle valueIn =
+                GeoCircle.builder()
+                         .center(geoPosition())
+                         .radius(new BigDecimal("10.5"))
+                         .radiusUnits("meters")
+                         .boundingBox(geoBoundingBox())
+                         .build();
+            final GeoCircle valueOut =
+                encodeAndDecode(GeoCircleCodec.getCodec(), valueIn);
+
+            assertThat(valueOut).isEqualTo(valueIn);
+            assertThat(GeoCircleCodec.getCodec().encodedClass())
+                .isEqualTo(GeoCircle.class);
+        } // end of testGeoCircleCodec()
+
+        @Test
+        public void testGeoEllipseCodec()
+        {
+            final GeoEllipse valueIn =
+                GeoEllipse.builder()
+                          .center(geoPosition())
+                          .majorAxis(new BigDecimal("20"))
+                          .minorAxis(new BigDecimal("10"))
+                          .rotation(new BigDecimal("45"))
+                          .axisUnits("meters")
+                          .rotationUnits("degrees")
+                          .boundingBox(geoBoundingBox())
+                          .build();
+            final GeoEllipse valueOut =
+                encodeAndDecode(GeoEllipseCodec.getCodec(), valueIn);
+
+            assertThat(valueOut).isEqualTo(valueIn);
+            assertThat(GeoEllipseCodec.getCodec().encodedClass())
+                .isEqualTo(GeoEllipse.class);
+        } // end of testGeoEllipseCodec()
+
+        @Test
+        public void testGeoLineStringCodec()
+        {
+            final GeoLineString valueIn =
+                GeoLineString.builder()
+                             .lineString(geoLineString())
+                             .boundingBox(geoBoundingBox())
+                             .build();
+            final GeoLineString valueOut =
+                encodeAndDecode(GeoLineStringCodec.getCodec(), valueIn);
+
+            assertThat(valueOut).isEqualTo(valueIn);
+            assertThat(GeoLineStringCodec.getCodec().encodedClass())
+                .isEqualTo(GeoLineString.class);
+        } // end of testGeoLineStringCodec()
+
+        @Test
+        public void testGeoPolygonCodec()
+        {
+            final GeoPolygon valueIn =
+                GeoPolygon.builder()
+                          .add(geoPolygonRing())
+                          .boundingBox(geoBoundingBox())
+                          .build();
+            final GeoPolygon valueOut =
+                encodeAndDecode(GeoPolygonCodec.getCodec(), valueIn);
+
+            assertThat(valueOut).isEqualTo(valueIn);
+            assertThat(GeoPolygonCodec.getCodec().encodedClass())
+                .isEqualTo(GeoPolygon.class);
+        } // end of testGeoPolygonCodec()
+
+        @Test
+        public void testGeoMultiPointCodec()
+        {
+            final GeoMultiPoint valueIn =
+                GeoMultiPoint.builder()
+                             .add(geoPosition())
+                             .add(geoPosition2())
+                             .boundingBox(geoBoundingBox())
+                             .build();
+            final GeoMultiPoint valueOut =
+                encodeAndDecode(GeoMultiPointCodec.getCodec(), valueIn);
+
+            assertThat(valueOut).isEqualTo(valueIn);
+            assertThat(GeoMultiPointCodec.getCodec().encodedClass())
+                .isEqualTo(GeoMultiPoint.class);
+        } // end of testGeoMultiPointCodec()
+
+        @Test
+        public void testGeoMultiLineStringCodec()
+        {
+            final GeoMultiLineString valueIn =
+                GeoMultiLineString.builder()
+                                  .add(geoLineString())
+                                  .add(geoLineString2())
+                                  .boundingBox(geoBoundingBox())
+                                  .build();
+            final GeoMultiLineString valueOut =
+                encodeAndDecode(
+                    GeoMultiLineStringCodec.getCodec(), valueIn);
+
+            assertThat(valueOut).isEqualTo(valueIn);
+            assertThat(GeoMultiLineStringCodec.getCodec().encodedClass())
+                .isEqualTo(GeoMultiLineString.class);
+        } // end of testGeoMultiLineStringCodec()
+
+        @Test
+        public void testGeoMultiPolygonCodec()
+        {
+            final GeoPolygon polygon =
+                GeoPolygon.builder()
+                          .add(geoPolygonRing())
+                          .boundingBox(geoBoundingBox())
+                          .build();
+            final GeoMultiPolygon valueIn =
+                GeoMultiPolygon.builder()
+                               .add(polygon)
+                               .boundingBox(geoBoundingBox())
+                               .build();
+            final GeoMultiPolygon valueOut =
+                encodeAndDecode(
+                    GeoMultiPolygonCodec.getCodec(), valueIn);
+
+            assertThat(valueOut).isEqualTo(valueIn);
+            assertThat(GeoMultiPolygonCodec.getCodec().encodedClass())
+                .isEqualTo(GeoMultiPolygon.class);
+        } // end of testGeoMultiPolygonCodec()
+
+        @Test
+        public void testGeoCollectionCodec()
+        {
+            final GeoCollection valueIn =
+                GeoCollection.builder()
+                             .add(GeoPoint.builder()
+                                          .position(geoPosition())
+                                          .boundingBox(geoBoundingBox())
+                                          .build())
+                             .boundingBox(geoBoundingBox())
+                             .build();
+            final GeoCollection valueOut =
+                encodeAndDecode(
+                    GeoCollectionCodec.getCodec(), valueIn);
+
+            assertThat(valueOut).isEqualTo(valueIn);
+            assertThat(GeoCollectionCodec.getCodec().encodedClass())
+                .isEqualTo(GeoCollection.class);
+        } // end of testGeoCollectionCodec()
+
+        @Test
         public void testStringCodec()
         {
             final String valueIn = "codec round-trip";
@@ -476,22 +812,6 @@ public final class CodecTest
             assertThat(sStringCodec.encodedClass())
                 .isEqualTo(String.class);
         } // end of testStringCodec()
-
-        @Test
-        public void testStringCodecInfo()
-        {
-            final String charsetName = "UTF-16";
-            final int maxSize = 64;
-            final EfsStringInfo info =
-                generateStringInfo(charsetName, maxSize);
-            final StringCodec codec =
-                StringCodec.getCodec(info);
-            final String valueIn = "codec round-trip";
-            final String valueOut =
-                encodeAndDecode(sStringCodec, valueIn);
-
-            assertThat(valueOut).isEqualTo(valueIn);
-        } // end of testStringCodecInfo()
 
         @Test
         public void testURICodec()
@@ -657,46 +977,6 @@ public final class CodecTest
         } // end of testInvalidStringCodecZeroMaxSize()
 
         @Test
-        public void testInvalidStringCodecNullAnnotation()
-        {
-            final EfsStringInfo info = null;
-
-            assertThatThrownBy(
-                () -> StringCodec.getCodec(info))
-                .isInstanceOf(NullPointerException.class)
-                .hasMessage(StringCodec.NULL_INFO);
-        } // end of testInvalidStringCodecNullAnnotation()
-
-        @Test
-        public void testInvalidStringCodecUnknownCharsetName()
-        {
-            final String charsetName = "foobar";
-            final int maxSize = 64;
-            final EfsStringInfo info =
-                generateStringInfo(charsetName, maxSize);
-
-            assertThatThrownBy(
-                () -> StringCodec.getCodec(info))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage(StringCodec.INVALID_CHARSET,
-                            charsetName);
-        } // end of testInvalidStringCodecUnknownCharsetName()
-
-        @Test
-        public void testInvalidStringCodecInfoZeroMaxSize()
-        {
-            final String charsetName = "UTF-16";
-            final int maxSize = 0;
-            final EfsStringInfo info =
-                generateStringInfo(charsetName, maxSize);
-
-            assertThatThrownBy(
-                () -> StringCodec.getCodec(info))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage(StringCodec.INVALID_MAX_SIZE);
-        } // end of testInvalidStringCodecInfoZeroMaxSize()
-
-        @Test
         public void testInvalidArrayCodecNullSubtype()
         {
             final Class<String> subtype = null;
@@ -770,6 +1050,17 @@ public final class CodecTest
                 .isInstanceOf(NullPointerException.class)
                 .hasMessage(EnumCodec.NULL_ENUM_CLASS);
         } // end of testInvalidEnumCodecNullEnumClass()
+
+        @Test
+        public void testInvalidGeoCollectionMaxSize()
+        {
+            final int maxSize = 0;
+
+            assertThatThrownBy(
+                () -> GeoCollectionCodec.getCodec(maxSize))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(GeoCollectionCodec.ZERO_MINUS_SIZE);
+        }
     } // end of class EfsEventHeaderValidationFailures
 
     @Nested
@@ -1096,6 +1387,17 @@ public final class CodecTest
         } // end of testBigIntegerCodecBufferUnderflow()
 
         @Test
+        public void testPrimitiveCodecsBufferUnderflow()
+        {
+            assertDecodeUnderflow(CharacterCodec.getCodec());
+            assertDecodeUnderflow(ShortCodec.getCodec());
+            assertDecodeUnderflow(IntegerCodec.getCodec());
+            assertDecodeUnderflow(LongCodec.getCodec());
+            assertDecodeUnderflow(FloatCodec.getCodec());
+            assertDecodeUnderflow(DoubleCodec.getCodec());
+        } // end of testPrimitiveCodecsBufferUnderflow()
+
+        @Test
         public void testBigIntegerNegativeSize()
         {
             final int size = -1;
@@ -1364,6 +1666,62 @@ public final class CodecTest
         {
             assertDecodeUnderflow(ZonedDateTimeCodec.getCodec());
         } // end of testZonedDateTimeCodecBufferUnderflow()
+
+        @Test
+        public void testGeoCollectionNegativeSize()
+        {
+            final BoundingBox bbox = geoBoundingBox();
+            final int maxSize = 2;
+            final int size = -1;
+            final UnsafeBuffer buffer =
+                new UnsafeBuffer(new byte[BUFFER_SIZE]);
+            final EfsOutputBuffer outputBuffer =
+                EfsOutputBuffer.wrap(0, buffer);
+            final GeoCollectionCodec codec =
+                GeoCollectionCodec.getCodec(maxSize);
+            final EfsInputBuffer inputBuffer;
+
+            sGeoTypeCodec.encode(
+                GeoType.GEO_COLLECTION, outputBuffer);
+            sBoxCodec.encode(bbox, outputBuffer);
+            outputBuffer.putInt(size);
+            inputBuffer =
+                EfsInputBuffer.wrap(0, BUFFER_SIZE, buffer);
+
+            assertThatThrownBy(() -> codec.decode(inputBuffer))
+                .isInstanceOf(DecodeException.class)
+                .hasMessage(GeoCollectionCodec.INVALID_SIZE,
+                            size,
+                            maxSize);
+        } // end of testGeoCollectionNegativeSize()
+
+        @Test
+        public void testGeoCollectionExceedMaxSize()
+        {
+            final BoundingBox bbox = geoBoundingBox();
+            final int maxSize = 2;
+            final int size = 3;
+            final UnsafeBuffer buffer =
+                new UnsafeBuffer(new byte[BUFFER_SIZE]);
+            final EfsOutputBuffer outputBuffer =
+                EfsOutputBuffer.wrap(0, buffer);
+            final GeoCollectionCodec codec =
+                GeoCollectionCodec.getCodec(maxSize);
+            final EfsInputBuffer inputBuffer;
+
+            sGeoTypeCodec.encode(
+                GeoType.GEO_COLLECTION, outputBuffer);
+            sBoxCodec.encode(bbox, outputBuffer);
+            outputBuffer.putInt(size);
+            inputBuffer =
+                EfsInputBuffer.wrap(0, BUFFER_SIZE, buffer);
+
+            assertThatThrownBy(() -> codec.decode(inputBuffer))
+                .isInstanceOf(DecodeException.class)
+                .hasMessage(GeoCollectionCodec.INVALID_SIZE,
+                            size,
+                            maxSize);
+        } // end of testGeoCollectionExceedMaxSize()
 
         private <T> void assertDecodeUnderflow(final IDecoder<T> decoder)
         {
@@ -1742,6 +2100,73 @@ public final class CodecTest
             assertEncodeOverflow(ZonedDateTimeCodec.getCodec(), value);
         } // end of testZonedDateTimeCodecBufferOverflow()
 
+        @Test
+        public void testPrimitiveCodecsBufferOverflow()
+        {
+            assertThatThrownBy(
+                () -> encodeOverflow(CharacterCodec.getCodec(), 'A'))
+                .isInstanceOf(RuntimeException.class);
+            assertThatThrownBy(
+                () -> encodeOverflow(ShortCodec.getCodec(), (short) 123))
+                .isInstanceOf(RuntimeException.class);
+            assertThatThrownBy(
+                () -> encodeOverflow(IntegerCodec.getCodec(), 123))
+                .isInstanceOf(RuntimeException.class);
+            assertThatThrownBy(
+                () -> encodeOverflow(LongCodec.getCodec(), 123L))
+                .isInstanceOf(RuntimeException.class);
+            assertThatThrownBy(
+                () -> encodeOverflow(FloatCodec.getCodec(), 123.25f))
+                .isInstanceOf(RuntimeException.class);
+            assertThatThrownBy(
+                () -> encodeOverflow(DoubleCodec.getCodec(), 123.25d))
+                .isInstanceOf(RuntimeException.class);
+        } // end of testPrimitiveCodecsBufferOverflow()
+
+        @Test
+        public void testGeoCollectionCodecCollectionTooBig()
+        {
+            final int maxSize = 2;
+            final int size = 3;
+            final GeoCollection collection =
+                geoCollection(size, false);
+            final UnsafeBuffer buffer =
+                new UnsafeBuffer(new byte[BUFFER_SIZE]);
+            final EfsOutputBuffer outputBuffer =
+                EfsOutputBuffer.wrap(0, buffer);
+            final GeoCollectionCodec codec =
+                GeoCollectionCodec.getCodec(maxSize);
+
+            assertThatThrownBy(
+                () -> codec.encode(collection, outputBuffer))
+                .isInstanceOf(EncodeException.class)
+                .hasMessage(GeoCollectionCodec.INVALID_SIZE,
+                            size,
+                            maxSize);
+        } // end of testGeoCollectionCodecCollectionTooBig()
+
+        @Test
+        public void testGeoCollectionCodecHasCollection()
+        {
+            final int maxSize = 2;
+            final int size = 2;
+            final GeoCollection collection =
+                geoCollection(size, true);
+            final UnsafeBuffer buffer =
+                new UnsafeBuffer(new byte[BUFFER_SIZE]);
+            final EfsOutputBuffer outputBuffer =
+                EfsOutputBuffer.wrap(0, buffer);
+            final GeoCollectionCodec codec =
+                GeoCollectionCodec.getCodec(maxSize);
+
+            assertThatThrownBy(
+                () -> codec.encode(collection, outputBuffer))
+                .isInstanceOf(EncodeException.class)
+                .hasMessage(
+                    GeoCollectionCodec.UNSUPPORTED_GEOOBJECT,
+                    (GeoCollection.class).getName());
+        } // end of testGeoCollectionCodecNullElement()
+
         private <T> void assertEncodeOverflow(final IEncoder<T> encoder,
                                               final T value)
         {
@@ -1764,6 +2189,126 @@ public final class CodecTest
     //
     // JUnit Tests.
     //-----------------------------------------------------------
+
+    private static Position geoPosition()
+    {
+        return (
+            Position.builder()
+                    .latitude(new BigDecimal("45.5"))
+                    .longitude(new BigDecimal("-122.6"))
+                    .elevation(new BigDecimal("100"))
+                    .build());
+    } // end of geoPosition()
+
+    private static Position geoPosition2()
+    {
+        return (
+            Position.builder()
+                    .latitude(new BigDecimal("46.5"))
+                    .longitude(new BigDecimal("-121.6"))
+                    .elevation(new BigDecimal("200"))
+                    .build());
+    } // end of geoPosition2()
+
+    private static BoundingBox geoBoundingBox()
+    {
+        return (
+            BoundingBox.builder()
+                       .minLatitude(new BigDecimal("45"))
+                       .maxLatitude(new BigDecimal("47"))
+                       .minLongitude(new BigDecimal("-123"))
+                       .maxLongitude(new BigDecimal("-121"))
+                       .build());
+    } // end of geoBoundingBox()
+
+    private static LineString geoLineString()
+    {
+        return (
+            LineString.builder()
+                      .add(geoPosition())
+                      .add(geoPosition2())
+                      .build());
+    } // end of geoLineString()
+
+    private static LineString geoLineString2()
+    {
+        return (
+            LineString.builder()
+                      .add(Position.builder()
+                                  .latitude(new BigDecimal("47.5"))
+                                  .longitude(new BigDecimal("-120.6"))
+                                  .elevation(new BigDecimal("300"))
+                                  .build())
+                      .add(Position.builder()
+                                  .latitude(new BigDecimal("48.5"))
+                                  .longitude(new BigDecimal("-119.6"))
+                                  .elevation(new BigDecimal("400"))
+                                  .build())
+                      .build());
+    } // end of geoLineString2()
+
+    private static LineString geoPolygonRing()
+    {
+        return (
+            LineString.builder()
+                      .add(Position.builder()
+                                  .latitude(new BigDecimal("45"))
+                                  .longitude(new BigDecimal("-123"))
+                                  .elevation(new BigDecimal("100"))
+                                  .build())
+                      .add(Position.builder()
+                                  .latitude(new BigDecimal("47"))
+                                  .longitude(new BigDecimal("-123"))
+                                  .elevation(new BigDecimal("100"))
+                                  .build())
+                      .add(Position.builder()
+                                  .latitude(new BigDecimal("47"))
+                                  .longitude(new BigDecimal("-121"))
+                                  .elevation(new BigDecimal("100"))
+                                  .build())
+                      .add(Position.builder()
+                                  .latitude(new BigDecimal("45"))
+                                  .longitude(new BigDecimal("-123"))
+                                  .elevation(new BigDecimal("100"))
+                                  .build())
+                      .build());
+    } // end of geoPolygonRing()
+
+    private static GeoPoint geoPoint()
+    {
+        final GeoPoint.Builder builder = GeoPoint.builder();
+
+        return (builder.type(GeoType.POINT)
+                       .boundingBox(geoBoundingBox())
+                       .position(geoPosition())
+                       .build());
+    } // end of geoPoint()
+
+    private static GeoCollection geoCollection(final int size,
+                                               final boolean hasCollection)
+    {
+        final GeoCollection.Builder builder =
+            GeoCollection.builder();
+        final int maxSize = (hasCollection ? (size - 1) : size);
+        int index;
+
+        builder.type(GeoType.GEO_COLLECTION)
+               .boundingBox(geoBoundingBox());
+
+        for (index = 0; index < maxSize; ++index)
+        {
+            builder.add(geoPoint());
+        }
+
+        // Add a collection to this collection?
+        if (hasCollection)
+        {
+            // Yes.
+            builder.add(geoCollection(1, false));
+        }
+
+        return (builder.build());
+    } // end of geoCollection(int)
 
     /**
      * Encodes given value to aeron buffer using codec and then
@@ -1863,34 +2408,6 @@ public final class CodecTest
 
         return (builder.toString());
     } // end of generateReallyBigString(int)
-
-    private EfsStringInfo generateStringInfo(final String charsetName,
-                                             final int maxSize)
-    {
-        final EfsStringInfo retval =
-            new EfsStringInfo()
-            {
-                @Override
-                public String charset()
-                {
-                    return (charsetName);
-                } // end of charset()
-
-                @Override
-                public int maximumSize()
-                {
-                    return (maxSize);
-                } // end of maximumSize()
-
-                @Override
-                public Class<? extends Annotation> annotationType()
-                {
-                    return (EfsStringInfo.class);
-                } // end of annotationType()
-            };
-
-        return (retval);
-    } // end of generateStringInfo(String, int)
 
 //---------------------------------------------------------------
 // Inner classes.

@@ -62,7 +62,7 @@ public final class URICodec
     //
 
     /**
-     * Single {@code URI} condec.
+     * Singleton {@code URI} codec.
      */
     private static final URICodec sCodec = new URICodec();
 
@@ -96,20 +96,11 @@ public final class URICodec
     //
 
     /**
-     * {@inheritDoc}
-     */
-    @Override
-    public Class<?> encodedClass()
-    {
-        return (URI.class);
-    } // end of encodedClass()
-
-    /**
      * Returns URI value decoded from input buffer.
      * @param buffer contains encoded URI at current offset.
      * @return decoded URI value.
      * @throws DecodeException
-     * if decoded URI string is invalid.
+     * if encoded URI string is invalid.
      */
     @Override
     public URI decode(final EfsInputBuffer buffer)
@@ -130,6 +121,15 @@ public final class URICodec
 
         return (retval);
     } // end of decode(EfsInputBuffer)
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public Class<?> encodedClass()
+    {
+        return (URI.class);
+    } // end of encodedClass()
 
     /**
      * Encodes URI value to given buffer returning output buffer.

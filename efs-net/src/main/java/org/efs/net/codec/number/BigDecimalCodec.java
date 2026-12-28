@@ -19,9 +19,9 @@ package org.efs.net.codec.number;
 import java.math.BigDecimal;
 import org.efs.net.EfsInputBuffer;
 import org.efs.net.EfsOutputBuffer;
+import org.efs.net.codec.ICodec;
 import org.efs.net.exception.DecodeException;
 import org.efs.net.exception.EncodeException;
-import org.efs.net.codec.ICodec;
 
 /**
  * Responsible for encoding, decoding {@code BigDecimal}
@@ -81,15 +81,6 @@ public final class BigDecimalCodec
      * {@inheritDoc}
      */
     @Override
-    public Class<?> encodedClass()
-    {
-        return (BigDecimal.class);
-    } // end of encodedClass()
-
-    /**
-     * {@inheritDoc}
-     */
-    @Override
     public BigDecimal decode(final EfsInputBuffer buffer)
     {
         final BigDecimal retval;
@@ -108,6 +99,15 @@ public final class BigDecimalCodec
 
         return (retval);
     } // end of decode(EfsInputBuffer)
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public Class<?> encodedClass()
+    {
+        return (BigDecimal.class);
+    } // end of encodedClass()
 
     /**
      * {@inheritDoc}

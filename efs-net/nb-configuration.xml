@@ -19,7 +19,9 @@ Any value defined here will override the pom.xml file value but is only applicab
         <word>autoboxing</word>
         <word>boolean</word>
         <word>codec</word>
-        <word>homogenous</word>
+        <word>codecs</word>
+        <word>efs</word>
         <word>javassist</word>
+        <word>superset</word>
     </spellchecker-wordlist>
 </project-shared-configuration>

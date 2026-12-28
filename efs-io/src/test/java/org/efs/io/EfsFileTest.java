@@ -1221,10 +1221,6 @@ public final class EfsFileTest
             final Decimal2f initialPrice = mPublisher.price();
             CountDownLatch doneSignal = new CountDownLatch(1);
 
-            // DEBUG
-            sLogger.info(
-                "pastRetrievalTest: publisher starting.");
-
             // Start by adding trades to file.
             mPublisher.postTrades(
                 mSymbol, runTime, publishFlag, doneSignal);
@@ -1239,10 +1235,6 @@ public final class EfsFileTest
             }
 
             publishFlag.set(false);
-
-            // DEBUG
-            sLogger.info(
-                "pastRetrievalTest: publisher stopped.");
 
             // Have the agent retrieve trades from file.
             final Instant endTime = mPublisher.instant();
@@ -1265,10 +1257,6 @@ public final class EfsFileTest
                                        .ending(ending)
                                        .build();
 
-            // DEBUG
-            sLogger.info(
-                "pastRetrievalTest: retrieval started.");
-
             doneSignal = new CountDownLatch(1);
             mRetriever.retrieveTrades(interval,
                                       maxPrice,
@@ -1283,10 +1271,6 @@ public final class EfsFileTest
             {
                 (Thread.currentThread()).interrupt();
             }
-
-            // DEBUG
-            sLogger.info(
-                "pastRetrievalTest: retrieval stopped.");
 
             assertThat(mRetriever.tradesReceived()).isGreaterThan(0);
         } // end of pastRetrievalTest()
