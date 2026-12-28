@@ -1,6 +1,6 @@
 # 0.8.2: December 28, 2026
 
-  - Expandec network codec support.
+  - Expanded network codec support.
     * Added `org.efs.net.codec.geo` package containing codecs
       for `net.sf.eBusx.geo` geometry classes.
     * Added `org.ef.net.codec.primitive` package containing codes
